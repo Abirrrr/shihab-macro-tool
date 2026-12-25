@@ -1,9 +1,6 @@
 import { DomainValidationError } from './types';
 
-export type SupportedInputImageMime =
-  | 'image/png'
-  | 'image/jpeg'
-  | 'image/webp';
+export type SupportedInputImageMime = 'image/png' | 'image/jpeg' | 'image/webp';
 
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024; // 5 MiB
 export const MAX_PROFILE_ASSETS_BYTES = 40 * 1024 * 1024; // 40 MiB
@@ -60,7 +57,10 @@ function readAscii(bytes: Uint8Array, offset: number, length: number): string {
   return out;
 }
 
-function parsePngDimensions(bytes: Uint8Array): { width: number; height: number } {
+function parsePngDimensions(bytes: Uint8Array): {
+  width: number;
+  height: number;
+} {
   if (bytes.length < 24 || readAscii(bytes, 12, 4) !== 'IHDR') {
     throw new DomainValidationError(
       'image-invalid',
@@ -72,9 +72,10 @@ function parsePngDimensions(bytes: Uint8Array): { width: number; height: number 
   return { width, height };
 }
 
-function parseJpegDimensions(
-  bytes: Uint8Array,
-): { width: number; height: number } {
+function parseJpegDimensions(bytes: Uint8Array): {
+  width: number;
+  height: number;
+} {
   let offset = 2;
   while (offset + 4 <= bytes.length) {
     if (bytes[offset] !== 0xff) {
@@ -92,7 +93,11 @@ function parseJpegDimensions(
     offset++;
 
     // Standalone markers without length
-    if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) {
+    if (
+      marker === 0xd8 ||
+      marker === 0xd9 ||
+      (marker >= 0xd0 && marker <= 0xd7)
+    ) {
       continue;
     }
     if (offset + 2 > bytes.length) break;
@@ -132,9 +137,10 @@ function parseJpegDimensions(
   );
 }
 
-function parseWebpDimensions(
-  bytes: Uint8Array,
-): { width: number; height: number } {
+function parseWebpDimensions(bytes: Uint8Array): {
+  width: number;
+  height: number;
+} {
   if (bytes.length < 30 || readAscii(bytes, 8, 4) !== 'WEBP') {
     throw new DomainValidationError(
       'image-invalid',
@@ -159,11 +165,7 @@ function parseWebpDimensions(
   }
 
   if (chunkType === 'VP8 ') {
-    if (
-      bytes[23] !== 0x9d ||
-      bytes[24] !== 0x01 ||
-      bytes[25] !== 0x2a
-    ) {
+    if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) {
       throw new DomainValidationError(
         'image-invalid',
         'WebP VP8 keyframe signature is invalid.',
@@ -186,8 +188,7 @@ function parseWebpDimensions(
     const b2 = bytes[23] ?? 0;
     const b3 = bytes[24] ?? 0;
     const width = (b0 | ((b1 & 0x3f) << 8)) + 1;
-    const height =
-      (((b1 & 0xc0) >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10)) + 1;
+    const height = (((b1 & 0xc0) >> 6) | (b2 << 2) | ((b3 & 0x0f) << 10)) + 1;
     return { width, height };
   }
 

@@ -61,8 +61,6 @@ export class ShihabMacroDatabase extends Dexie {
   }
 }
 
-export function createDatabase(
-  options?: DatabaseOptions,
-): ShihabMacroDatabase {
+export function createDatabase(options?: DatabaseOptions): ShihabMacroDatabase {
   return new ShihabMacroDatabase(options);
 }

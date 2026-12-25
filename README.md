@@ -19,7 +19,7 @@ pnpm validate
 ## Milestone Roadmap
 
 - [x] **M1:** Foundation, Lean Dexie v1 Schema, Rich Compiler, Image Guards & Core Services
-- [ ] **M2:** Desktop UI Surfaces (Toolbar Popup, Full Manager Tab, Tiptap Rich & Image Authoring)
+- [x] **M2:** Desktop UI Surfaces (Toolbar Popup, Full Manager Tab, Tiptap Rich & Image Authoring)
 - [ ] **M3:** High-Speed Trigger Expansion & Text Delivery (Intercom & Crisp Shadow DOM)
 - [ ] **M4:** NativeAOT Windows Companion (Warm Image Clipboard + Guarded Auto-Paste)
 - [ ] **M5:** Instant Clipboard Quick-Add Hotkey (`Ctrl+Shift+S`)

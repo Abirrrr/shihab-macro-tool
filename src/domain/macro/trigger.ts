@@ -10,7 +10,9 @@ export const CANONICAL_TRIGGER_REGEX = /^;[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * - Non-empty input is NOT trimmed; leading/trailing whitespace is rejected.
  * - Uppercase ASCII letters are lowercased before pattern matching.
  */
-export function normalizeTrigger(raw: string | null | undefined): string | null {
+export function normalizeTrigger(
+  raw: string | null | undefined,
+): string | null {
   if (raw === null || raw === undefined || raw === '') {
     return null;
   }

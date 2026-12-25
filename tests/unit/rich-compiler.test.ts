@@ -100,8 +100,8 @@ describe('compileRichContent', () => {
   });
 
   it('rejects empty rich content', () => {
-    expect(() =>
-      compileRichContent({ kind: 'rich', blocks: [] }),
-    ).toThrow(DomainValidationError);
+    expect(() => compileRichContent({ kind: 'rich', blocks: [] })).toThrow(
+      DomainValidationError,
+    );
   });
 });

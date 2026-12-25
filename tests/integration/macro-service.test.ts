@@ -25,7 +25,10 @@ function makeValidPngBytes(width = 64, height = 64): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function makeMinimalJpegBytes(width = 120, height = 80): Uint8Array<ArrayBuffer> {
+function makeMinimalJpegBytes(
+  width = 120,
+  height = 80,
+): Uint8Array<ArrayBuffer> {
   // SOI + SOF0 segment with width/height
   const bytes = new Uint8Array(15);
   bytes[0] = 0xff;

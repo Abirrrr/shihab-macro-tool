@@ -3,6 +3,8 @@
 @layer base {
   body {
     margin: 0;
+    background-color: #020617;
+    color: #f8fafc;
     font-family:
       system-ui,
       -apple-system,
@@ -10,5 +12,48 @@
       'Segoe UI',
       Roboto,
       sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
+}
+
+.tiptap-macro-editor .ProseMirror {
+  min-height: 150px;
+  max-height: 320px;
+  overflow-y: auto;
+  outline: none;
+  padding: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: #f1f5f9;
+}
+
+.tiptap-macro-editor .ProseMirror p {
+  margin: 0 0 0.5rem 0;
+}
+
+.tiptap-macro-editor .ProseMirror p:last-child {
+  margin-bottom: 0;
+}
+
+.tiptap-macro-editor .ProseMirror ul {
+  list-style-type: disc;
+  padding-left: 1.35rem;
+  margin: 0 0 0.5rem 0;
+}
+
+.tiptap-macro-editor .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.35rem;
+  margin: 0 0 0.5rem 0;
+}
+
+.tiptap-macro-editor .ProseMirror li {
+  margin: 0.15rem 0;
+}
+
+.tiptap-macro-editor .ProseMirror a {
+  color: #60a5fa;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
