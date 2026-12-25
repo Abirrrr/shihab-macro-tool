@@ -1,5 +1,7 @@
+import { BackupIoService } from '../../application/backup-io-service';
 import { MacroService } from '../../application/macro-service';
 import { ProfileService } from '../../application/profile-service';
+import { WorkspaceV7MigrationService } from '../../application/workspace-migration';
 import type { CatalogRefreshRequestMessage } from '../../domain/delivery/protocol';
 import {
   BrowserMacroClipboardWriter,
@@ -14,6 +16,8 @@ export interface AppServices {
   readonly macroService: MacroService;
   readonly profileService: ProfileService;
   readonly clipboardWriter: MacroClipboardWriter;
+  readonly backupIoService: BackupIoService;
+  readonly workspaceMigrator: WorkspaceV7MigrationService;
 }
 
 async function notifyBackgroundCatalogRefresh(): Promise<void> {
@@ -45,14 +49,26 @@ let cachedServices: AppServices | undefined;
 export function getAppServices(): AppServices {
   if (cachedServices === undefined) {
     const db = createDatabase();
+    const macroRepo = new DexieMacroRepository(db);
+    const profileRepo = new DexieProfileRepository(db);
+    const pngNormalizer = new BrowserPngNormalizer();
+
     cachedServices = {
-      macroService: new MacroService(
-        new DexieMacroRepository(db),
-        new BrowserPngNormalizer(),
-        { onCatalogChanged: notifyBackgroundCatalogRefresh },
-      ),
-      profileService: new ProfileService(new DexieProfileRepository(db)),
+      macroService: new MacroService(macroRepo, pngNormalizer, {
+        onCatalogChanged: notifyBackgroundCatalogRefresh,
+      }),
+      profileService: new ProfileService(profileRepo),
       clipboardWriter: new BrowserMacroClipboardWriter(),
+      backupIoService: new BackupIoService({
+        macroRepo,
+        profileRepo,
+        onCatalogChanged: notifyBackgroundCatalogRefresh,
+      }),
+      workspaceMigrator: new WorkspaceV7MigrationService({
+        macroRepo,
+        pngNormalizer,
+        onCatalogChanged: notifyBackgroundCatalogRefresh,
+      }),
     };
   }
   return cachedServices;

@@ -2,6 +2,8 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'wxt';
 import extensionIdentity from './config/extension-identity.json';
 
+const googleOAuthClientId = extensionIdentity.googleOAuthClientId.trim();
+
 export default defineConfig({
   browser: 'chrome',
   manifestVersion: 3,
@@ -35,18 +37,27 @@ export default defineConfig({
         },
       },
     },
-    permissions: ['activeTab', 'scripting', 'alarms', 'identity'],
-    optional_permissions: [
-      'clipboardWrite',
-      'offscreen',
+    permissions: [
+      'activeTab',
+      'scripting',
+      'alarms',
+      'identity',
       'nativeMessaging',
-      'clipboardRead',
     ],
+    optional_permissions: ['clipboardWrite', 'offscreen', 'clipboardRead'],
     host_permissions: [
       'http://*/*',
       'https://*/*',
       'https://www.googleapis.com/*',
     ],
+    ...(googleOAuthClientId.length > 0
+      ? {
+          oauth2: {
+            client_id: googleOAuthClientId,
+            scopes: ['https://www.googleapis.com/auth/drive.file'],
+          },
+        }
+      : {}),
   },
   vite: () => ({
     plugins: [tailwindcss()],

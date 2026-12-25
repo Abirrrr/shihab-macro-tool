@@ -48,6 +48,17 @@ export interface UpdateImageMacroRecordInput {
   };
 }
 
+export interface ReplaceAllMacrosInput {
+  readonly macros: readonly MacroEntry[];
+  readonly assets: readonly MacroAsset[];
+}
+
+export interface MergeImportResult {
+  readonly importedTextCount: number;
+  readonly importedImageCount: number;
+  readonly skippedDuplicateTriggers: readonly string[];
+}
+
 export interface MacroRepository {
   createText(input: CreateTextMacroRecordInput): Promise<TextMacroEntry>;
   createImage(input: CreateImageMacroRecordInput): Promise<{
@@ -64,10 +75,13 @@ export interface MacroRepository {
   ): Promise<{ macro: ImageMacroEntry; asset: MacroAsset }>;
   get(id: string): Promise<MacroEntry | undefined>;
   getAssetByMacroId(macroId: string): Promise<MacroAsset | undefined>;
+  listAllAssets(): Promise<readonly MacroAsset[]>;
   findByTrigger(trigger: string): Promise<MacroEntry | undefined>;
   list(): Promise<readonly MacroEntry[]>;
   delete(id: string): Promise<boolean>;
   getTotalAssetBytes(): Promise<number>;
+  replaceAll(input: ReplaceAllMacrosInput): Promise<void>;
+  mergeImport(input: ReplaceAllMacrosInput): Promise<MergeImportResult>;
 }
 
 function nextTimestamp(previousIso: string, nowIso: string): string {
@@ -76,6 +90,46 @@ function nextTimestamp(previousIso: string, nowIso: string): string {
   }
   const nextMs = Date.parse(previousIso) + 1;
   return new Date(nextMs).toISOString();
+}
+
+function toPhysicalMacro(entry: MacroEntry): MacroPhysicalRecord {
+  if (entry.kind === 'text') {
+    return {
+      id: entry.id,
+      title: entry.title,
+      kind: 'text',
+      ...(entry.trigger !== null ? { trigger: entry.trigger } : {}),
+      tags: [...entry.tags],
+      content: entry.content,
+      compiled: entry.compiled,
+      createdAt: entry.createdAt,
+      updatedAt: entry.updatedAt,
+    };
+  }
+  return {
+    id: entry.id,
+    title: entry.title,
+    kind: 'image',
+    ...(entry.trigger !== null ? { trigger: entry.trigger } : {}),
+    tags: [...entry.tags],
+    content: entry.content,
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt,
+  };
+}
+
+function toPhysicalAsset(asset: MacroAsset): MacroAssetPhysicalRecord {
+  return {
+    id: asset.id,
+    macroId: asset.macroId,
+    mimeType: 'image/png',
+    blob: asset.blob,
+    byteSize: asset.byteSize,
+    width: asset.width,
+    height: asset.height,
+    originalFilename: asset.originalFilename,
+    createdAt: asset.createdAt,
+  };
 }
 
 function toDomainMacro(record: MacroPhysicalRecord): MacroEntry {
@@ -360,6 +414,11 @@ export class DexieMacroRepository implements MacroRepository {
     return record === undefined ? undefined : toDomainAsset(record);
   }
 
+  async listAllAssets(): Promise<readonly MacroAsset[]> {
+    const records = await this.db.macroAssets.toArray();
+    return records.map(toDomainAsset);
+  }
+
   async findByTrigger(trigger: string): Promise<MacroEntry | undefined> {
     const record = await this.db.macros
       .where('trigger')
@@ -399,5 +458,100 @@ export class DexieMacroRepository implements MacroRepository {
   async getTotalAssetBytes(): Promise<number> {
     const assets = await this.db.macroAssets.toArray();
     return assets.reduce((sum, asset) => sum + asset.byteSize, 0);
+  }
+
+  async replaceAll(input: ReplaceAllMacrosInput): Promise<void> {
+    await this.db.transaction(
+      'rw',
+      this.db.macros,
+      this.db.macroAssets,
+      async () => {
+        await this.db.macros.clear();
+        await this.db.macroAssets.clear();
+
+        if (input.macros.length > 0) {
+          await this.db.macros.bulkAdd(input.macros.map(toPhysicalMacro));
+        }
+        if (input.assets.length > 0) {
+          await this.db.macroAssets.bulkAdd(input.assets.map(toPhysicalAsset));
+        }
+      },
+    );
+  }
+
+  async mergeImport(input: ReplaceAllMacrosInput): Promise<MergeImportResult> {
+    return this.db.transaction(
+      'rw',
+      this.db.macros,
+      this.db.macroAssets,
+      async () => {
+        const existingMacros = await this.db.macros.toArray();
+        const usedIds = new Set(existingMacros.map((m) => m.id));
+        const usedTriggers = new Set(
+          existingMacros
+            .map((m) => m.trigger)
+            .filter((t): t is string => typeof t === 'string'),
+        );
+
+        const assetByMacroId = new Map<string, MacroAsset>();
+        for (const asset of input.assets) {
+          assetByMacroId.set(asset.macroId, asset);
+        }
+
+        let importedTextCount = 0;
+        let importedImageCount = 0;
+        const skippedDuplicateTriggers: string[] = [];
+
+        for (const entry of input.macros) {
+          if (entry.trigger !== null && usedTriggers.has(entry.trigger)) {
+            skippedDuplicateTriggers.push(entry.trigger);
+            continue;
+          }
+
+          const targetId = usedIds.has(entry.id)
+            ? this.idGenerator()
+            : entry.id;
+          usedIds.add(targetId);
+          if (entry.trigger !== null) {
+            usedTriggers.add(entry.trigger);
+          }
+
+          if (entry.kind === 'text') {
+            await this.db.macros.add(
+              toPhysicalMacro({
+                ...entry,
+                id: targetId,
+              }),
+            );
+            importedTextCount += 1;
+          } else {
+            const sourceAsset = assetByMacroId.get(entry.id);
+            if (sourceAsset === undefined) continue;
+            const targetAssetId = this.idGenerator();
+            await this.db.macros.add(
+              toPhysicalMacro({
+                ...entry,
+                id: targetId,
+                content: { kind: 'image', assetId: targetAssetId },
+              }),
+            );
+            await this.db.macroAssets.add(
+              toPhysicalAsset({
+                ...sourceAsset,
+                id: targetAssetId,
+                macroId: targetId,
+              }),
+            );
+            importedImageCount += 1;
+          }
+        }
+
+        return {
+          importedTextCount,
+          importedImageCount,
+          skippedDuplicateTriggers,
+        };
+      },
+    );
   }
 }

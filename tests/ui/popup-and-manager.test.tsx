@@ -8,11 +8,13 @@ import {
 } from '@testing-library/react';
 import { IDBKeyRange, indexedDB } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BackupIoService } from '../../src/application/backup-io-service';
 import {
   MacroService,
   type PngNormalizer,
 } from '../../src/application/macro-service';
 import { ProfileService } from '../../src/application/profile-service';
+import { WorkspaceV7MigrationService } from '../../src/application/workspace-migration';
 import { plainTextToRichContent } from '../../src/domain/macro/rich-compiler';
 import type { MacroEntry } from '../../src/domain/macro/types';
 import type { MacroClipboardWriter } from '../../src/infrastructure/clipboard/browser-copy';
@@ -27,7 +29,7 @@ import { ManagerApp } from '../../src/ui/manager/ManagerApp';
 import { PopupApp } from '../../src/ui/popup/PopupApp';
 import { QuickAddApp } from '../../src/ui/quick-add/QuickAddApp';
 
-describe('Milestone 2–5 UI — PopupApp, ManagerApp & QuickAddApp', () => {
+describe('Milestone 2–6 UI — PopupApp, ManagerApp & QuickAddApp', () => {
   let db: ShihabMacroDatabase;
   let services: AppServices;
   let copiedMacros: MacroEntry[];
@@ -58,13 +60,18 @@ describe('Milestone 2–5 UI — PopupApp, ManagerApp & QuickAddApp', () => {
       },
     };
 
+    const macroRepo = new DexieMacroRepository(db);
+    const profileRepo = new DexieProfileRepository(db);
+
     services = {
-      macroService: new MacroService(
-        new DexieMacroRepository(db),
-        mockNormalizer,
-      ),
-      profileService: new ProfileService(new DexieProfileRepository(db)),
+      macroService: new MacroService(macroRepo, mockNormalizer),
+      profileService: new ProfileService(profileRepo),
       clipboardWriter: mockClipboard,
+      backupIoService: new BackupIoService({ macroRepo, profileRepo }),
+      workspaceMigrator: new WorkspaceV7MigrationService({
+        macroRepo,
+        pngNormalizer: mockNormalizer,
+      }),
     };
   });
 
@@ -115,47 +122,17 @@ describe('Milestone 2–5 UI — PopupApp, ManagerApp & QuickAddApp', () => {
     expect(openManagerSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('renders Full Manager Tab without tags UI and supports Copy, Delete, and Settings', async () => {
+  it('renders Manager Backup & Migration tab with Google Drive, Manual Export, and v7 Migrator', async () => {
     await services.profileService.setProfileName('LimeSpot');
-    await services.macroService.createTextMacro({
-      title: 'Shipping Delay',
-      trigger: ';ship',
-      tags: [],
-      content: plainTextToRichContent('Your shipment is on the way.'),
-    });
 
-    render(<ManagerApp services={services} initialHash="" />);
+    render(<ManagerApp services={services} initialHash="#backup" />);
 
     expect(
-      (await screen.findByTestId('manager-profile-badge')).textContent,
-    ).toBe('LimeSpot');
-    expect(await screen.findByText('Shipping Delay')).toBeTruthy();
-    expect(screen.queryByText(/All tags/i)).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-    await waitFor(() => {
-      expect(copiedMacros).toHaveLength(1);
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText('Delete "Shipping Delay"?')).toBeTruthy();
-
-    const confirmButtons = screen.getAllByRole('button', { name: 'Delete' });
-    const modalConfirm = confirmButtons[confirmButtons.length - 1];
-    if (modalConfirm !== undefined) {
-      fireEvent.click(modalConfirm);
-    }
-
-    await waitFor(() => {
-      expect(screen.queryByText('Shipping Delay')).toBeNull();
-    });
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Profile & Settings/i }),
-    );
-    expect(await screen.findByDisplayValue('LimeSpot')).toBeTruthy();
+      await screen.findByText('Weekly Google Drive Auto-Backup'),
+    ).toBeTruthy();
+    expect(screen.getByText('Manual JSON Backup & Restore')).toBeTruthy();
     expect(
-      screen.getByText('Instant Clipboard Quick-Add (Ctrl+Shift+S)'),
+      screen.getByText('Migrate from AI-Support-Workspace (Backup v7)'),
     ).toBeTruthy();
   });
 

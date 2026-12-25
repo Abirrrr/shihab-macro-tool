@@ -1,10 +1,15 @@
 import { defineBackground } from 'wxt/utils/define-background';
 import extensionIdentity from '../../config/extension-identity.json';
+import { BackupIoService } from '../application/backup-io-service';
 import {
   DeliveryCoordinator,
   type BrowserSenderSafetyChecker,
   type TriggerSenderIdentity,
 } from '../application/delivery-coordinator';
+import {
+  DRIVE_BACKUP_ALARM_NAME,
+  DriveBackupService,
+} from '../application/drive-backup-service';
 import {
   TriggerCatalogCoordinator,
   TriggerCatalogService,
@@ -13,6 +18,8 @@ import {
 import {
   isCatalogRefreshRequestMessage,
   isCommitAutoPasteRequestMessage,
+  isDriveBackupRunNowMessage,
+  isDriveBackupSetEnabledMessage,
   isExecuteTriggerRequestMessage,
   isGetCompanionStatusRequestMessage,
   TRIGGER_CATALOG_PORT_NAME,
@@ -25,6 +32,8 @@ import {
   OffscreenTextClipboardTransport,
   type OffscreenChromeApi,
 } from '../infrastructure/clipboard/offscreen-text';
+import { GoogleDriveBackupClient } from '../infrastructure/drive/drive-client';
+import { ChromeIdentityTokenProvider } from '../infrastructure/drive/oauth-token';
 import { createDatabase } from '../infrastructure/persistence/database';
 import { DexieMacroRepository } from '../infrastructure/persistence/macro-repository';
 import { DexieProfileRepository } from '../infrastructure/persistence/profile-repository';
@@ -35,6 +44,7 @@ import {
 } from './trigger/lifecycle-recovery';
 
 const QUICK_ADD_COMMAND = 'quick-add-macro-from-clipboard';
+const BACKUP_CHECK_PERIOD_MINUTES = 360; // Check every 6 hours for weekly schedule + missed-run catch-up
 
 interface ChromeMessageSenderLike {
   readonly tab?: { readonly id?: number; readonly windowId?: number };
@@ -69,6 +79,12 @@ interface BackgroundChromeApi
   readonly commands?: {
     readonly onCommand?: {
       addListener(listener: (command: string) => void): void;
+    };
+  };
+  readonly alarms?: {
+    create(name: string, info: { periodInMinutes: number }): void;
+    readonly onAlarm?: {
+      addListener(listener: (alarm: { readonly name: string }) => void): void;
     };
   };
   readonly runtime?: OffscreenChromeApi['runtime'] &
@@ -163,10 +179,49 @@ export default defineBackground(() => {
     expectedExtensionId: extensionIdentity.extensionId,
   });
 
-  // Always-on lifecycle recovery for open HTTP/HTTPS tabs
+  const backupIo = new BackupIoService({
+    macroRepo,
+    profileRepo,
+    onCatalogChanged: async () => {
+      await catalogCoordinator.invalidateAndRepublish();
+    },
+  });
+
+  const driveBackupService = new DriveBackupService({
+    backupIo,
+    profileRepo,
+    tokenProvider: new ChromeIdentityTokenProvider(),
+    driveClient: new GoogleDriveBackupClient(),
+    rootFolderName: extensionIdentity.driveRootFolderName,
+  });
+
+  // 1. Always-on lifecycle recovery for open HTTP/HTTPS tabs
   registerContentScriptLifecycleRecovery(chromeApi);
 
-  // Instant Clipboard Quick-Add Hotkey (Ctrl+Shift+S) with open-draft protection
+  // 2. Weekly Google Drive backup alarm + startup missed-run catch-up
+  const ensureWeeklyBackupAlarm = () => {
+    chromeApi.alarms?.create(DRIVE_BACKUP_ALARM_NAME, {
+      periodInMinutes: BACKUP_CHECK_PERIOD_MINUTES,
+    });
+  };
+  ensureWeeklyBackupAlarm();
+
+  chromeApi.runtime?.onInstalled?.addListener(() => {
+    ensureWeeklyBackupAlarm();
+  });
+
+  chromeApi.runtime?.onStartup?.addListener(() => {
+    ensureWeeklyBackupAlarm();
+    void driveBackupService.runScheduledCheckIfDue();
+  });
+
+  chromeApi.alarms?.onAlarm?.addListener((alarm) => {
+    if (alarm.name === DRIVE_BACKUP_ALARM_NAME) {
+      void driveBackupService.runScheduledCheckIfDue();
+    }
+  });
+
+  // 3. Instant Clipboard Quick-Add Hotkey (Ctrl+Shift+S) with open-draft protection
   let quickAddWindowId: number | null = null;
   chromeApi.windows?.onRemoved?.addListener((closedId) => {
     if (closedId === quickAddWindowId) {
@@ -205,13 +260,13 @@ export default defineBackground(() => {
     })();
   });
 
-  // Metadata-only Port subscriptions for every content-script frame
+  // 4. Metadata-only Port subscriptions for every content-script frame
   runtime.onConnect?.addListener((port) => {
     if (port.name !== TRIGGER_CATALOG_PORT_NAME) return;
     void catalogCoordinator.connectPort(port);
   });
 
-  // Runtime message routing
+  // 5. Runtime message routing
   runtime.onMessage?.addListener((message, sender, sendResponse) => {
     if (isCatalogRefreshRequestMessage(message)) {
       void (async () => {
@@ -260,6 +315,32 @@ export default defineBackground(() => {
             ok: true,
             pasted: false,
             message: 'Copied — press Ctrl+V',
+          }),
+        );
+      return true;
+    }
+
+    if (isDriveBackupRunNowMessage(message)) {
+      void driveBackupService
+        .runBackupNow(message.interactive)
+        .then((result) => sendResponse(result))
+        .catch(() =>
+          sendResponse({
+            ok: false,
+            message: 'Google Drive backup failed unexpectedly.',
+          }),
+        );
+      return true;
+    }
+
+    if (isDriveBackupSetEnabledMessage(message)) {
+      void driveBackupService
+        .setEnabled(message.enabled)
+        .then((result) => sendResponse(result))
+        .catch(() =>
+          sendResponse({
+            ok: false,
+            message: 'Could not update Google Drive backup setting.',
           }),
         );
       return true;

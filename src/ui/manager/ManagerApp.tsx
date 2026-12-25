@@ -34,6 +34,7 @@ import type { AppServices } from '../../infrastructure/runtime/services';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ProfileSetupBanner } from '../components/ProfileSetupBanner';
 import { filterMacros, type MacroFilterKind } from '../utils/search';
+import { BackupMigrationPanel } from './BackupMigrationPanel';
 import {
   MacroAuthoringForm,
   type MacroFormSubmitPayload,
@@ -868,7 +869,9 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                   className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                     companionStatus?.status === 'ready'
                       ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                      : 'border border-amber-500/40 bg-amber-500/15 text-amber-300'
+                      : companionStatus?.status === 'error'
+                        ? 'border border-rose-500/40 bg-rose-500/15 text-rose-300'
+                        : 'border border-amber-500/40 bg-amber-500/15 text-amber-300'
                   }`}
                 >
                   {companionStatus?.status === 'ready'
@@ -879,7 +882,9 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                         ? 'Not enabled'
                         : companionStatus?.status === 'incompatible'
                           ? 'Update needed'
-                          : 'Not checked'}
+                          : companionStatus?.status === 'error'
+                            ? 'Error'
+                            : 'Not checked'}
                 </span>
               </div>
 
@@ -896,7 +901,7 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
               )}
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                {companionStatus?.status !== 'ready' && (
+                {companionStatus?.status === 'permission-required' && (
                   <button
                     type="button"
                     disabled={!clipboardPermAvailable || enablingCompanion}
@@ -1044,44 +1049,12 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
         )}
 
         {section === 'backup' && (
-          <section className="mx-auto max-w-2xl space-y-5">
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-100">
-                  Weekly Google Drive Auto-Backup
-                </h2>
-                <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300">
-                  Arrives in Milestone 6
-                </span>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                Each Chrome profile will automatically back up weekly to its own
-                Google Drive under{' '}
-                <code className="text-slate-200">
-                  Shihab Macro Tool Backups /{' '}
-                  {profile.profileName || '<Profile Name>'}
-                </code>{' '}
-                with rolling 4-week retention and missed-run catch-up.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-slate-100">
-                  Migrate from AI-Support-Workspace (Backup v7)
-                </h2>
-                <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300">
-                  Arrives in Milestone 6
-                </span>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-400">
-                One-time migration tool to import all your existing Text &amp;
-                Image snippets and assets from an AI-Support-Workspace Backup v7
-                JSON file while ignoring AI settings, Knowledge, and usage
-                stats.
-              </p>
-            </div>
-          </section>
+          <BackupMigrationPanel
+            services={services}
+            profile={profile}
+            onDataChanged={refreshData}
+            onToast={showToast}
+          />
         )}
       </main>
 

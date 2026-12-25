@@ -1,4 +1,5 @@
 import type { MacroKind } from '../macro/types';
+import type { DriveBackupConfig } from '../profile/types';
 
 export const TRIGGER_CATALOG_PORT_NAME = 'shihab-macro-trigger-catalog';
 export const NATIVE_PROTOCOL_VERSION = 1;
@@ -125,6 +126,25 @@ export interface OffscreenWriteTextResponse {
   readonly error?: DeliveryFailureCode;
 }
 
+// Drive Backup runtime messages
+export interface DriveBackupRunNowMessage {
+  readonly type: 'backup:drive-run-now';
+  readonly interactive: boolean;
+}
+
+export interface DriveBackupSetEnabledMessage {
+  readonly type: 'backup:drive-set-enabled';
+  readonly enabled: boolean;
+}
+
+export interface DriveBackupActionResponse {
+  readonly ok: boolean;
+  readonly message: string;
+  readonly driveBackup?: DriveBackupConfig;
+  readonly uploadedFilename?: string;
+  readonly prunedCount?: number;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -197,5 +217,25 @@ export function isOffscreenWriteTextMessage(
     typeof value.requestId === 'string' &&
     typeof value.plainText === 'string' &&
     typeof value.safeHtml === 'string'
+  );
+}
+
+export function isDriveBackupRunNowMessage(
+  value: unknown,
+): value is DriveBackupRunNowMessage {
+  return (
+    isRecord(value) &&
+    value.type === 'backup:drive-run-now' &&
+    typeof value.interactive === 'boolean'
+  );
+}
+
+export function isDriveBackupSetEnabledMessage(
+  value: unknown,
+): value is DriveBackupSetEnabledMessage {
+  return (
+    isRecord(value) &&
+    value.type === 'backup:drive-set-enabled' &&
+    typeof value.enabled === 'boolean'
   );
 }
