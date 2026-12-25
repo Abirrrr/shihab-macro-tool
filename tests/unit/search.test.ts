@@ -7,14 +7,13 @@ import type {
   ImageMacroEntry,
   TextMacroEntry,
 } from '../../src/domain/macro/types';
-import { collectUniqueTags, filterMacros } from '../../src/ui/utils/search';
+import { filterMacros } from '../../src/ui/utils/search';
 
 function makeTextMacro(
   id: string,
   title: string,
   trigger: string | null,
   text: string,
-  tags: string[] = [],
 ): TextMacroEntry {
   const content = plainTextToRichContent(text);
   return {
@@ -22,7 +21,7 @@ function makeTextMacro(
     title,
     kind: 'text',
     trigger,
-    tags,
+    tags: [],
     content,
     compiled: compileRichContent(content),
     createdAt: '2026-12-25T00:00:00.000Z',
@@ -34,33 +33,29 @@ function makeImageMacro(
   id: string,
   title: string,
   trigger: string | null,
-  tags: string[] = [],
 ): ImageMacroEntry {
   return {
     id,
     title,
     kind: 'image',
     trigger,
-    tags,
+    tags: [],
     content: { kind: 'image', assetId: `asset-${id}` },
     createdAt: '2026-12-25T00:00:00.000Z',
     updatedAt: '2026-12-25T00:00:00.000Z',
   };
 }
 
-describe('filterMacros & collectUniqueTags', () => {
+describe('filterMacros', () => {
   const fixtures = [
     makeTextMacro(
       '1',
       'Refund Policy',
       ';refund',
       'We process refunds in 5 days.',
-      ['billing', 'Artos'],
     ),
-    makeTextMacro('2', 'Welcome Greeting', ';hi', 'Hello from support!', [
-      'intro',
-    ]),
-    makeImageMacro('3', 'Refund Button Screenshot', ';img-refund', ['billing']),
+    makeTextMacro('2', 'Welcome Greeting', ';hi', 'Hello from support!'),
+    makeImageMacro('3', 'Refund Button Screenshot', ';img-refund'),
   ];
 
   it('ranks exact trigger matches above title and body matches', () => {
@@ -68,14 +63,11 @@ describe('filterMacros & collectUniqueTags', () => {
     expect(results.map((m) => m.id)).toEqual(['1']);
   });
 
-  it('filters by kind and tag cleanly', () => {
+  it('filters by kind and searches title/body cleanly', () => {
     expect(filterMacros(fixtures, '', 'image').map((m) => m.id)).toEqual(['3']);
-    expect(
-      filterMacros(fixtures, '', 'all', 'billing').map((m) => m.id),
-    ).toEqual(['1', '3']);
-  });
-
-  it('collects unique sorted tags', () => {
-    expect(collectUniqueTags(fixtures)).toEqual(['Artos', 'billing', 'intro']);
+    expect(filterMacros(fixtures, 'refund').map((m) => m.id)).toEqual([
+      '1',
+      '3',
+    ]);
   });
 });

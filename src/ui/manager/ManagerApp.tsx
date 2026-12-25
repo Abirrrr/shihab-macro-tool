@@ -7,6 +7,10 @@ import {
   type FormEvent,
 } from 'react';
 import type {
+  CompanionStatusResponse,
+  GetCompanionStatusRequestMessage,
+} from '../../domain/delivery/protocol';
+import type {
   MacroAsset,
   MacroEntry,
   MacroKind,
@@ -17,24 +21,19 @@ import {
   type PasteMode,
   type ProfileConfig,
 } from '../../domain/profile/types';
-import type {
-  CompanionStatusResponse,
-  GetCompanionStatusRequestMessage,
-} from '../../domain/delivery/protocol';
 import {
+  hasClipboardReadPermission,
   hasTextClipboardPermission,
   isPermissionsApiAvailable,
+  requestClipboardReadPermission,
   requestNativeMessagingPermission,
   requestTextClipboardPermission,
 } from '../../infrastructure/clipboard/permissions';
+import { openQuickAddWindow } from '../../infrastructure/runtime/navigation';
 import type { AppServices } from '../../infrastructure/runtime/services';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ProfileSetupBanner } from '../components/ProfileSetupBanner';
-import {
-  collectUniqueTags,
-  filterMacros,
-  type MacroFilterKind,
-} from '../utils/search';
+import { filterMacros, type MacroFilterKind } from '../utils/search';
 import {
   MacroAuthoringForm,
   type MacroFormSubmitPayload,
@@ -72,6 +71,33 @@ function resolveInitialStateFromHash(hash: string): {
   return { section: 'macros', initialNewKind: null };
 }
 
+async function fetchCompanionStatus(): Promise<CompanionStatusResponse | null> {
+  const runtime = (
+    globalThis as typeof globalThis & {
+      chrome?: {
+        runtime?: {
+          sendMessage?: (
+            msg: GetCompanionStatusRequestMessage,
+          ) => Promise<CompanionStatusResponse>;
+        };
+      };
+    }
+  ).chrome?.runtime;
+  if (typeof runtime?.sendMessage !== 'function') return null;
+
+  try {
+    const status = await runtime.sendMessage({
+      type: 'companion:get-status',
+    });
+    return status !== undefined && typeof status === 'object' ? status : null;
+  } catch {
+    return {
+      status: 'error',
+      message: 'Could not reach background service worker.',
+    };
+  }
+}
+
 interface ManagerAppProps {
   readonly services: AppServices;
   readonly initialHash?: string;
@@ -90,7 +116,6 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<MacroFilterKind>('all');
-  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [page, setPage] = useState(1);
 
   const [editorSession, setEditorSession] = useState<EditorSession | null>(
@@ -116,8 +141,10 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
   const [clipboardPermGranted, setClipboardPermGranted] = useState(false);
+  const [clipboardReadGranted, setClipboardReadGranted] = useState(false);
   const [clipboardPermAvailable] = useState(() => isPermissionsApiAvailable());
   const [requestingClipboardPerm, setRequestingClipboardPerm] = useState(false);
+  const [requestingClipboardRead, setRequestingClipboardRead] = useState(false);
   const [companionStatus, setCompanionStatus] =
     useState<CompanionStatusResponse | null>(null);
   const [checkingCompanion, setCheckingCompanion] = useState(false);
@@ -151,9 +178,13 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
       setMacros(loadedMacros);
       setLoading(false);
       if (isPermissionsApiAvailable()) {
-        const granted = await hasTextClipboardPermission();
+        const [writeGranted, readGranted] = await Promise.all([
+          hasTextClipboardPermission(),
+          hasClipboardReadPermission(),
+        ]);
         if (!cancelled) {
-          setClipboardPermGranted(granted);
+          setClipboardPermGranted(writeGranted);
+          setClipboardReadGranted(readGranted);
         }
       }
     }
@@ -163,54 +194,39 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
     };
   }, [services]);
 
-  const checkCompanionStatus = useCallback(async () => {
-    const runtime = (
-      globalThis as typeof globalThis & {
-        chrome?: {
-          runtime?: {
-            sendMessage?: (
-              msg: GetCompanionStatusRequestMessage,
-            ) => Promise<CompanionStatusResponse>;
-          };
-        };
-      }
-    ).chrome?.runtime;
-    if (typeof runtime?.sendMessage !== 'function') return;
-
-    setCheckingCompanion(true);
-    try {
-      const status = await runtime.sendMessage({
-        type: 'companion:get-status',
-      });
-      if (status !== undefined && typeof status === 'object') {
+  useEffect(() => {
+    if (section !== 'settings') return;
+    let cancelled = false;
+    void fetchCompanionStatus().then((status) => {
+      if (!cancelled && status !== null) {
         setCompanionStatus(status);
       }
-    } catch {
-      setCompanionStatus({
-        status: 'error',
-        message: 'Could not reach background service worker.',
-      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [section]);
+
+  async function handleCheckCompanionStatus() {
+    setCheckingCompanion(true);
+    try {
+      const status = await fetchCompanionStatus();
+      if (status !== null) {
+        setCompanionStatus(status);
+      }
     } finally {
       setCheckingCompanion(false);
     }
-  }, []);
-
-  useEffect(() => {
-    if (section === 'settings') {
-      void checkCompanionStatus();
-    }
-  }, [section, checkCompanionStatus]);
+  }
 
   const loadAsset = useCallback(
     (macroId: string) => services.macroService.getMacroAsset(macroId),
     [services],
   );
 
-  const uniqueTags = useMemo(() => collectUniqueTags(macros), [macros]);
-
   const filteredMacros = useMemo(
-    () => filterMacros(macros, searchQuery, kindFilter, tagFilter),
-    [macros, searchQuery, kindFilter, tagFilter],
+    () => filterMacros(macros, searchQuery, kindFilter),
+    [macros, searchQuery, kindFilter],
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredMacros.length / PAGE_SIZE));
@@ -259,7 +275,7 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
           await services.macroService.createTextMacro({
             title: payload.title,
             trigger: payload.trigger,
-            tags: payload.tags,
+            tags: [],
             content: payload.richContent,
           });
           showToast(`Saved text macro "${payload.title}".`);
@@ -267,7 +283,7 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
           await services.macroService.updateTextMacro(payload.id, {
             title: payload.title,
             trigger: payload.trigger,
-            tags: payload.tags,
+            tags: [],
             content: payload.richContent,
           });
           showToast(`Updated text macro "${payload.title}".`);
@@ -277,7 +293,7 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
           await services.macroService.createImageMacro({
             title: payload.title,
             trigger: payload.trigger,
-            tags: payload.tags,
+            tags: [],
             image: payload.image,
           });
           showToast(`Saved image macro "${payload.title}".`);
@@ -285,7 +301,7 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
           await services.macroService.updateImageMacro(payload.id, {
             title: payload.title,
             trigger: payload.trigger,
-            tags: payload.tags,
+            tags: [],
             ...(payload.image !== undefined
               ? { replacementImage: payload.image }
               : {}),
@@ -387,7 +403,7 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
         );
         return;
       }
-      await checkCompanionStatus();
+      await handleCheckCompanionStatus();
       setSettingsMessage(
         'Native Messaging enabled. Checked Windows Companion.',
       );
@@ -409,6 +425,22 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
       );
     } finally {
       setRequestingClipboardPerm(false);
+    }
+  }
+
+  async function handleEnableClipboardRead() {
+    setRequestingClipboardRead(true);
+    setSettingsMessage(null);
+    try {
+      const granted = await requestClipboardReadPermission();
+      setClipboardReadGranted(granted);
+      setSettingsMessage(
+        granted
+          ? 'Instant Quick-Add Clipboard Capture enabled! Press Ctrl+Shift+S anytime.'
+          : 'Clipboard Read permission was not granted. You can still paste with Ctrl+V inside Quick Add.',
+      );
+    } finally {
+      setRequestingClipboardRead(false);
     }
   }
 
@@ -518,6 +550,13 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                   >
                     + New Image Macro
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void openQuickAddWindow()}
+                    className="rounded-lg border border-indigo-500/40 bg-indigo-950/40 px-3 py-2 text-xs font-medium text-indigo-200 hover:bg-indigo-900/50"
+                  >
+                    Quick Add from Clipboard
+                  </button>
                 </div>
 
                 <div
@@ -556,48 +595,10 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                   setSearchQuery(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Search by title, ;trigger, tag, or content..."
+                placeholder="Search by title, ;trigger, or content..."
                 aria-label="Search macros"
                 className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
               />
-
-              {uniqueTags.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTagFilter(null);
-                      setPage(1);
-                    }}
-                    className={`rounded-full px-2.5 py-0.5 text-xs ${
-                      tagFilter === null
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-900 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    All tags
-                  </button>
-                  {uniqueTags.map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => {
-                        setTagFilter((current) =>
-                          current === tag ? null : tag,
-                        );
-                        setPage(1);
-                      }}
-                      className={`rounded-full px-2.5 py-0.5 text-xs ${
-                        tagFilter === tag
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-900 text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      #{tag}
-                    </button>
-                  ))}
-                </div>
-              )}
 
               {loading ? (
                 <div className="rounded-xl border border-slate-800 bg-slate-900 p-8 text-center text-sm text-slate-400">
@@ -613,7 +614,7 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                   <p className="mt-1 text-xs text-slate-500">
                     {macros.length === 0
                       ? 'Create a Rich Text or Image macro to get started.'
-                      : 'Try clearing your search query or tag filter.'}
+                      : 'Try clearing your search query or type filter.'}
                   </p>
                 </div>
               ) : (
@@ -638,19 +639,6 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                               </code>
                             )}
                           </div>
-
-                          {macro.tags.length > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1">
-                              {macro.tags.map((tag) => (
-                                <span
-                                  key={tag}
-                                  className="rounded bg-slate-950 px-1.5 py-0.5 text-[11px] text-slate-400"
-                                >
-                                  #{tag}
-                                </span>
-                              ))}
-                            </div>
-                          )}
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1.5">
@@ -923,10 +911,68 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                 <button
                   type="button"
                   disabled={checkingCompanion}
-                  onClick={() => void checkCompanionStatus()}
+                  onClick={() => void handleCheckCompanionStatus()}
                   className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
                 >
                   {checkingCompanion ? 'Checking...' : 'Check Status'}
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-100">
+                    Instant Clipboard Quick-Add (Ctrl+Shift+S)
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Reads one clipboard snapshot (Image-over-Text) when you
+                    press{' '}
+                    <kbd className="rounded bg-slate-800 px-1.5 py-0.5">
+                      Ctrl+Shift+S
+                    </kbd>{' '}
+                    or click <strong>+ Quick Add</strong>. Customize the hotkey
+                    anytime at{' '}
+                    <code className="text-indigo-300">
+                      chrome://extensions/shortcuts
+                    </code>
+                    .
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                    clipboardReadGranted
+                      ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border border-amber-500/40 bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  {clipboardReadGranted
+                    ? 'Auto-capture enabled'
+                    : 'Manual Ctrl+V'}
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {!clipboardReadGranted && (
+                  <button
+                    type="button"
+                    disabled={
+                      !clipboardPermAvailable || requestingClipboardRead
+                    }
+                    onClick={() => void handleEnableClipboardRead()}
+                    className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  >
+                    {requestingClipboardRead
+                      ? 'Requesting permission...'
+                      : 'Enable Instant Clipboard Capture'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void openQuickAddWindow()}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                >
+                  Test Quick Add Window
                 </button>
               </div>
             </div>
@@ -983,23 +1029,6 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                   </div>
                 </label>
               </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-              <h2 className="text-base font-semibold text-slate-100">
-                Keyboard Shortcuts
-              </h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Customize the Quick-Add from Clipboard shortcut (default{' '}
-                <kbd className="rounded bg-slate-800 px-1.5 py-0.5">
-                  Ctrl+Shift+S
-                </kbd>
-                ) anytime at{' '}
-                <code className="text-indigo-300">
-                  chrome://extensions/shortcuts
-                </code>
-                .
-              </p>
             </div>
 
             {settingsMessage !== null && (

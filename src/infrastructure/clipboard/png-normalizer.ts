@@ -14,19 +14,22 @@ async function decodeAndEncodeViaCanvas(
     typeof createImageBitmap === 'function' &&
     typeof OffscreenCanvas !== 'undefined'
   ) {
-    const bitmap = await createImageBitmap(sourceBlob);
+    const bitmap = await createImageBitmap(sourceBlob, {
+      premultiplyAlpha: 'none',
+    });
     try {
       const width = bitmap.width || expectedWidth;
       const height = bitmap.height || expectedHeight;
       const canvas = new OffscreenCanvas(width, height);
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', { alpha: true });
       if (ctx === null) {
         throw new DomainValidationError(
           'image-decode-failed',
           'Could not initialize 2D canvas context for PNG normalization.',
         );
       }
-      ctx.drawImage(bitmap, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(bitmap, 0, 0, width, height);
       const pngBlob = await canvas.convertToBlob({ type: 'image/png' });
       return {
         blob: pngBlob,
@@ -60,14 +63,15 @@ async function decodeAndEncodeViaCanvas(
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', { alpha: true });
       if (ctx === null) {
         throw new DomainValidationError(
           'image-decode-failed',
           'Could not initialize canvas context for PNG normalization.',
         );
       }
-      ctx.drawImage(img, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, 0, 0, width, height);
 
       const pngBlob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob((blob) => {
@@ -102,8 +106,8 @@ async function decodeAndEncodeViaCanvas(
 }
 
 /**
- * Normalizes JPEG and static WebP bytes into lossless canonical PNG at save time
- * so trigger-time delivery never pays transcoding latency.
+ * Normalizes JPEG and static WebP bytes into 1:1 full-resolution lossless PNG
+ * at save time (PNG inputs bypass this entirely and preserve exact original bytes).
  */
 export class BrowserPngNormalizer implements PngNormalizer {
   async normalizeToPng(input: {

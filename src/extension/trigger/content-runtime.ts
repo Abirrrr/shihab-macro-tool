@@ -281,7 +281,6 @@ export class TriggerContentRuntime {
       return;
     }
 
-    // Opt-in Windows guarded automatic Ctrl+V paste
     if (
       response.mode === 'automatic-ready' &&
       response.pasteToken !== undefined &&

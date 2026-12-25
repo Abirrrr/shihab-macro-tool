@@ -6,6 +6,15 @@ interface ChromeLike {
   tabs?: {
     create?: (props: { url: string }) => Promise<unknown> | void;
   };
+  windows?: {
+    create?: (props: {
+      url: string;
+      type: 'popup';
+      width: number;
+      height: number;
+      focused?: boolean;
+    }) => Promise<unknown> | void;
+  };
 }
 
 function getChromeLike(): ChromeLike | undefined {
@@ -38,5 +47,29 @@ export async function openManagerTab(hash?: string): Promise<void> {
 
   if (typeof window !== 'undefined') {
     window.open(`options.html${normalizedHash}`, '_blank', 'noopener');
+  }
+}
+
+export async function openQuickAddWindow(): Promise<void> {
+  const chromeApi = getChromeLike();
+  const path = 'quick-add.html?source=popup';
+
+  if (
+    typeof chromeApi?.runtime?.getURL === 'function' &&
+    typeof chromeApi?.windows?.create === 'function'
+  ) {
+    const url = chromeApi.runtime.getURL(path);
+    await chromeApi.windows.create({
+      url,
+      type: 'popup',
+      width: 560,
+      height: 660,
+      focused: true,
+    });
+    return;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.open(path, '_blank', 'width=560,height=660');
   }
 }

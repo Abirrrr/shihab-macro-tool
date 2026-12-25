@@ -5,7 +5,6 @@ export type MacroFilterKind = 'all' | MacroKind;
 function computeRelevanceScore(macro: MacroEntry, needle: string): number {
   const trigger = macro.trigger?.toLowerCase() ?? '';
   const title = macro.title.toLowerCase();
-  const tags = macro.tags.map((tag) => tag.toLowerCase());
   const plainText =
     macro.kind === 'text' ? macro.compiled.plainText.toLowerCase() : '';
 
@@ -15,8 +14,6 @@ function computeRelevanceScore(macro: MacroEntry, needle: string): number {
   if (title.startsWith(needle)) return 60;
   if (trigger.includes(needle)) return 50;
   if (title.includes(needle)) return 40;
-  if (tags.some((tag) => tag === needle)) return 35;
-  if (tags.some((tag) => tag.includes(needle))) return 25;
   if (plainText.includes(needle)) return 15;
   return 0;
 }
@@ -25,19 +22,11 @@ export function filterMacros(
   macros: readonly MacroEntry[],
   rawQuery: string,
   kindFilter: MacroFilterKind = 'all',
-  tagFilter: string | null = null,
 ): MacroEntry[] {
-  const normalizedTag = tagFilter?.trim().toLowerCase() ?? '';
   const needle = rawQuery.trim().toLowerCase();
 
   const candidates = macros.filter((macro) => {
     if (kindFilter !== 'all' && macro.kind !== kindFilter) {
-      return false;
-    }
-    if (
-      normalizedTag.length > 0 &&
-      !macro.tags.some((tag) => tag.toLowerCase() === normalizedTag)
-    ) {
       return false;
     }
     return true;
@@ -61,19 +50,6 @@ export function filterMacros(
       return a.macro.id.localeCompare(b.macro.id);
     })
     .map((item) => item.macro);
-}
-
-export function collectUniqueTags(macros: readonly MacroEntry[]): string[] {
-  const seen = new Map<string, string>();
-  for (const macro of macros) {
-    for (const tag of macro.tags) {
-      const key = tag.toLowerCase();
-      if (!seen.has(key)) {
-        seen.set(key, tag);
-      }
-    }
-  }
-  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
 }
 
 export function formatBytes(bytes: number): string {

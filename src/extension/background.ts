@@ -34,6 +34,8 @@ import {
   type LifecycleRecoveryChromeApi,
 } from './trigger/lifecycle-recovery';
 
+const QUICK_ADD_COMMAND = 'quick-add-macro-from-clipboard';
+
 interface ChromeMessageSenderLike {
   readonly tab?: { readonly id?: number; readonly windowId?: number };
   readonly frameId?: number;
@@ -52,6 +54,22 @@ interface BackgroundChromeApi
   };
   readonly windows?: {
     get?(windowId: number): Promise<{ readonly focused?: boolean }>;
+    create?(props: {
+      url: string;
+      type: 'popup';
+      width: number;
+      height: number;
+      focused?: boolean;
+    }): Promise<{ readonly id?: number }>;
+    update?(windowId: number, info: { focused?: boolean }): Promise<unknown>;
+    readonly onRemoved?: {
+      addListener(listener: (windowId: number) => void): void;
+    };
+  };
+  readonly commands?: {
+    readonly onCommand?: {
+      addListener(listener: (command: string) => void): void;
+    };
   };
   readonly runtime?: OffscreenChromeApi['runtime'] &
     LifecycleRecoveryChromeApi['runtime'] &
@@ -145,8 +163,47 @@ export default defineBackground(() => {
     expectedExtensionId: extensionIdentity.extensionId,
   });
 
-  // Always-on lifecycle recovery for open HTTP/HTTPS tabs on install/reload/startup
+  // Always-on lifecycle recovery for open HTTP/HTTPS tabs
   registerContentScriptLifecycleRecovery(chromeApi);
+
+  // Instant Clipboard Quick-Add Hotkey (Ctrl+Shift+S) with open-draft protection
+  let quickAddWindowId: number | null = null;
+  chromeApi.windows?.onRemoved?.addListener((closedId) => {
+    if (closedId === quickAddWindowId) {
+      quickAddWindowId = null;
+    }
+  });
+
+  chromeApi.commands?.onCommand?.addListener((command) => {
+    if (command !== QUICK_ADD_COMMAND) return;
+    void (async () => {
+      if (
+        quickAddWindowId !== null &&
+        typeof chromeApi.windows?.update === 'function'
+      ) {
+        try {
+          await chromeApi.windows.update(quickAddWindowId, { focused: true });
+          return;
+        } catch {
+          quickAddWindowId = null;
+        }
+      }
+
+      if (
+        typeof runtime.getURL === 'function' &&
+        typeof chromeApi.windows?.create === 'function'
+      ) {
+        const created = await chromeApi.windows.create({
+          url: runtime.getURL('quick-add.html?source=hotkey'),
+          type: 'popup',
+          width: 560,
+          height: 660,
+          focused: true,
+        });
+        quickAddWindowId = created?.id ?? null;
+      }
+    })();
+  });
 
   // Metadata-only Port subscriptions for every content-script frame
   runtime.onConnect?.addListener((port) => {
@@ -154,12 +211,11 @@ export default defineBackground(() => {
     void catalogCoordinator.connectPort(port);
   });
 
-  // Runtime message routing using native sendResponse + return true for MV3 reliability
+  // Runtime message routing
   runtime.onMessage?.addListener((message, sender, sendResponse) => {
     if (isCatalogRefreshRequestMessage(message)) {
       void (async () => {
         const snapshot = await catalogCoordinator.invalidateAndRepublish();
-        // If no open tabs are connected yet, auto-recover them so new macros work without refreshing
         if (catalogCoordinator.getConnectedPortCount() === 0) {
           await recoverOpenHttpTabs(chromeApi);
         }

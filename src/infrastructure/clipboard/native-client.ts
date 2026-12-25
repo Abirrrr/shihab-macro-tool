@@ -70,7 +70,7 @@ interface PendingNativeRequest {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-const BASE64_CHUNK_BYTES = 0x6000; // 24 KiB (multiple of 3) avoids call-stack limits
+const BASE64_CHUNK_BYTES = 0x6000;
 
 export function bytesToBase64(bytes: Uint8Array): string {
   if (bytes.byteLength === 0) return '';
@@ -115,11 +115,6 @@ function parsePasteContext(raw: unknown): NativePasteContext | undefined {
   };
 }
 
-/**
- * Maintains a warm persistent chrome.runtime.connectNative() port to the
- * Windows Native Companion so subsequent Image writes & Auto-Paste commands
- * run in single-digit milliseconds without spawning a fresh OS process.
- */
 export class WarmNativeCompanionClient implements NativeCompanionTransport {
   private readonly hostName: string;
   private readonly chromeApi: NativeMessagingChromeApi;
@@ -298,7 +293,6 @@ export class WarmNativeCompanionClient implements NativeCompanionTransport {
       throw new Error('native-messaging-unavailable');
     }
 
-    // Must be called as a method on runtime to avoid Chrome "Illegal invocation"
     const port = runtime.connectNative(this.hostName);
     this.port = port;
 

@@ -76,7 +76,7 @@ function mapNativeWriteError(rawError?: string): {
     return {
       code: 'companion-unavailable',
       message:
-        'Extension ID does not match Companion. Remove & Load unpacked .output\chrome-mv3 once.',
+        'Extension ID does not match Companion. Remove & Load unpacked .output\\chrome-mv3 once.',
     };
   }
   if (normalized.includes('not found')) {
@@ -157,8 +157,8 @@ export class DeliveryCoordinator {
             currentId !== undefined &&
             expected !== undefined &&
             currentId !== expected
-              ? `Extension ID mismatch (loaded: ${currentId}, expected: ${expected}). Remove & Load unpacked .output\chrome-mv3 once.`
-              : `Chrome blocked companion access (${rawError}). Reload .output\chrome-mv3 and re-run install-companion.ps1.`,
+              ? `Extension ID mismatch (loaded: ${currentId}, expected: ${expected}). Remove & Load unpacked .output\\chrome-mv3 once.`
+              : `Chrome blocked companion access (${rawError}). Reload .output\\chrome-mv3 and re-run install-companion.ps1.`,
         };
       }
 
@@ -312,7 +312,6 @@ export class DeliveryCoordinator {
         };
       }
 
-      // Text Macro path (pre-compiled plainText + safeHtml)
       const permitted = await this.textClipboard.hasPermission();
       if (!permitted) {
         return {
@@ -383,11 +382,6 @@ export class DeliveryCoordinator {
     }
   }
 
-  /**
-   * Consumes the one-use paste authorization after compare-and-swap cleanup
-   * succeeds and issues at most one guarded Win32 Ctrl+V via the warm companion.
-   * Never retries and never clears the clipboard on decline.
-   */
   async commitAutoPaste(
     request: CommitAutoPasteRequestMessage,
     sender: TriggerSenderIdentity = {},

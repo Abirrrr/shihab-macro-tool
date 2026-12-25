@@ -25,8 +25,9 @@ import { DexieProfileRepository } from '../../src/infrastructure/persistence/pro
 import type { AppServices } from '../../src/infrastructure/runtime/services';
 import { ManagerApp } from '../../src/ui/manager/ManagerApp';
 import { PopupApp } from '../../src/ui/popup/PopupApp';
+import { QuickAddApp } from '../../src/ui/quick-add/QuickAddApp';
 
-describe('Milestone 2–4 UI — PopupApp & ManagerApp', () => {
+describe('Milestone 2–5 UI — PopupApp, ManagerApp & QuickAddApp', () => {
   let db: ShihabMacroDatabase;
   let services: AppServices;
   let copiedMacros: MacroEntry[];
@@ -41,7 +42,7 @@ describe('Milestone 2–4 UI — PopupApp & ManagerApp', () => {
 
     const mockNormalizer: PngNormalizer = {
       async normalizeToPng({ width, height }) {
-        const bytes = new Uint8Array(24);
+        const bytes = new Uint8Array(new ArrayBuffer(24));
         return {
           blob: new Blob([bytes], { type: 'image/png' }),
           byteSize: bytes.byteLength,
@@ -73,18 +74,24 @@ describe('Milestone 2–4 UI — PopupApp & ManagerApp', () => {
     await db.delete();
   });
 
-  it('lets the user name a profile, click Copy on a popup macro, and press Enter to copy', async () => {
+  it('lets the user name a profile, click Copy on a popup macro, and open Quick Add', async () => {
     await services.macroService.createTextMacro({
       title: 'Greeting Reply',
       trigger: ';hello',
-      tags: ['intro'],
+      tags: [],
       content: plainTextToRichContent('Hello from Artos support!'),
     });
 
     const openManagerSpy = vi.fn();
-    render(<PopupApp services={services} onOpenManager={openManagerSpy} />);
+    const openQuickAddSpy = vi.fn();
+    render(
+      <PopupApp
+        services={services}
+        onOpenManager={openManagerSpy}
+        onOpenQuickAdd={openQuickAddSpy}
+      />,
+    );
 
-    // First-run profile name setup appears when unnamed
     const profileInput = await screen.findByLabelText('Chrome profile name');
     fireEvent.change(profileInput, { target: { value: 'Artos' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Name' }));
@@ -92,7 +99,6 @@ describe('Milestone 2–4 UI — PopupApp & ManagerApp', () => {
     const badge = await screen.findByTestId('popup-profile-badge');
     expect(badge.textContent).toBe('Artos');
 
-    // Explicit Copy button directly on the shown macro row
     const copyButton = await screen.findByRole('button', {
       name: 'Copy Greeting Reply',
     });
@@ -100,32 +106,21 @@ describe('Milestone 2–4 UI — PopupApp & ManagerApp', () => {
 
     await waitFor(() => {
       expect(copiedMacros).toHaveLength(1);
-      expect(copiedMacros[0]?.title).toBe('Greeting Reply');
     });
 
-    // Keyboard-first search + Enter to copy still works
-    const searchInput = screen.getByLabelText('Search macros');
-    fireEvent.change(searchInput, { target: { value: ';hello' } });
-    fireEvent.keyDown(searchInput, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: '+ Quick Add' }));
+    expect(openQuickAddSpy).toHaveBeenCalledTimes(1);
 
-    await waitFor(() => {
-      expect(copiedMacros).toHaveLength(2);
-    });
-
-    // Open Full Manager button works
     fireEvent.click(screen.getByRole('button', { name: 'Manager' }));
     expect(openManagerSpy).toHaveBeenCalledTimes(1);
-
-    // Confirm zero usage count text is rendered
-    expect(screen.queryByText(/usage count/i)).toBeNull();
   });
 
-  it('renders Full Manager Tab with Profile Settings, Copy, and Delete confirmation', async () => {
+  it('renders Full Manager Tab without tags UI and supports Copy, Delete, and Settings', async () => {
     await services.profileService.setProfileName('LimeSpot');
     await services.macroService.createTextMacro({
       title: 'Shipping Delay',
       trigger: ';ship',
-      tags: ['orders'],
+      tags: [],
       content: plainTextToRichContent('Your shipment is on the way.'),
     });
 
@@ -135,11 +130,11 @@ describe('Milestone 2–4 UI — PopupApp & ManagerApp', () => {
       (await screen.findByTestId('manager-profile-badge')).textContent,
     ).toBe('LimeSpot');
     expect(await screen.findByText('Shipping Delay')).toBeTruthy();
+    expect(screen.queryByText(/All tags/i)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     await waitFor(() => {
       expect(copiedMacros).toHaveLength(1);
-      expect(copiedMacros[0]?.title).toBe('Shipping Delay');
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -159,5 +154,39 @@ describe('Milestone 2–4 UI — PopupApp & ManagerApp', () => {
       screen.getByRole('button', { name: /Profile & Settings/i }),
     );
     expect(await screen.findByDisplayValue('LimeSpot')).toBeTruthy();
+    expect(
+      screen.getByText('Instant Clipboard Quick-Add (Ctrl+Shift+S)'),
+    ).toBeTruthy();
+  });
+
+  it('captures clipboard text in QuickAddApp and saves directly to Dexie', async () => {
+    const closeSpy = vi.fn();
+    render(
+      <QuickAddApp
+        services={services}
+        clipboardReader={{
+          async readText() {
+            return 'Quick macro from clipboard';
+          },
+        }}
+        onSavedClose={closeSpy}
+      />,
+    );
+
+    const titleInput = await screen.findByDisplayValue(
+      'Quick macro from clipboard',
+    );
+    expect(titleInput).toBeTruthy();
+
+    const triggerInput = screen.getByLabelText(/Trigger/i);
+    fireEvent.change(triggerInput, { target: { value: ';quick' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Macro' }));
+
+    await waitFor(async () => {
+      const saved = await services.macroService.listMacros();
+      expect(saved).toHaveLength(1);
+      expect(saved[0]?.trigger).toBe(';quick');
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

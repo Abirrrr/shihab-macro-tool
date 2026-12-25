@@ -21,7 +21,6 @@ export interface MacroFormSubmitPayload {
   readonly kind: MacroKind;
   readonly title: string;
   readonly trigger: string | null;
-  readonly tags: string[];
   readonly richContent?: RichMacroContent;
   readonly image?: {
     readonly bytes: Uint8Array;
@@ -49,9 +48,6 @@ export function MacroAuthoringForm({
   const titleInputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(editingMacro?.title ?? '');
   const [trigger, setTrigger] = useState(editingMacro?.trigger ?? '');
-  const [tagsText, setTagsText] = useState(
-    editingMacro !== null ? editingMacro.tags.join(', ') : '',
-  );
   const [richContent, setRichContent] = useState<RichMacroContent>(
     editingMacro !== null && editingMacro.kind === 'text'
       ? editingMacro.content
@@ -84,11 +80,6 @@ export function MacroAuthoringForm({
       return;
     }
 
-    const parsedTags = tagsText
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter((tag) => tag.length > 0);
-
     if (kind === 'image' && editingMacro === null && draftImage === null) {
       setFormError('Paste or select an image before saving.');
       return;
@@ -101,7 +92,6 @@ export function MacroAuthoringForm({
         kind,
         title,
         trigger: trigger === '' ? null : trigger,
-        tags: parsedTags,
         ...(kind === 'text' ? { richContent } : {}),
         ...(kind === 'image' && draftImage !== null
           ? {
@@ -142,7 +132,7 @@ export function MacroAuthoringForm({
           <p className="text-xs text-slate-400">
             {kind === 'text'
               ? 'Formatted text is pre-compiled on save for instant delivery.'
-              : 'Images are stored as lossless PNG for zero-lag clipboard writes.'}
+              : 'Stored at full native resolution as lossless PNG (zero compression or resizing).'}
           </p>
         </div>
         <span className="rounded-md bg-slate-800 px-2 py-0.5 text-xs font-medium uppercase tracking-wide text-slate-300">
@@ -151,29 +141,29 @@ export function MacroAuthoringForm({
       </div>
 
       <div className="mt-4 space-y-3.5">
-        <div>
-          <label
-            htmlFor="macro-title-input"
-            className="block text-xs font-medium text-slate-300"
-          >
-            Title
-          </label>
-          <input
-            ref={titleInputRef}
-            id="macro-title-input"
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={
-              kind === 'text'
-                ? 'e.g., Refund Policy Reply'
-                : 'e.g., Billing Settings Screenshot'
-            }
-            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-          />
-        </div>
-
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="macro-title-input"
+              className="block text-xs font-medium text-slate-300"
+            >
+              Title
+            </label>
+            <input
+              ref={titleInputRef}
+              id="macro-title-input"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={
+                kind === 'text'
+                  ? 'e.g., Refund Policy Reply'
+                  : 'e.g., Billing Settings Screenshot'
+              }
+              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
           <div>
             <label
               htmlFor="macro-trigger-input"
@@ -192,23 +182,6 @@ export function MacroAuthoringForm({
             <p className="mt-1 text-[11px] text-slate-500">
               Starts with <code>;</code> (letters, numbers, single hyphens)
             </p>
-          </div>
-
-          <div>
-            <label
-              htmlFor="macro-tags-input"
-              className="block text-xs font-medium text-slate-300"
-            >
-              Tags <span className="text-slate-500">(comma-separated)</span>
-            </label>
-            <input
-              id="macro-tags-input"
-              type="text"
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-              placeholder="billing, onboarding"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
           </div>
         </div>
 

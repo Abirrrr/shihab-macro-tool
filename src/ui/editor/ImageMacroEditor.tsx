@@ -10,7 +10,7 @@ import {
 import { formatBytes } from '../utils/search';
 
 export interface DraftImageSelection {
-  readonly bytes: Uint8Array;
+  readonly bytes: Uint8Array<ArrayBuffer>;
   readonly originalFilename: string | null;
   readonly metadata: InspectedImageMetadata;
   readonly previewUrl: string;
@@ -111,9 +111,9 @@ export function ImageMacroEditor({
 
   const activeDetails =
     draftImage !== null
-      ? `${draftImage.metadata.width}×${draftImage.metadata.height} • ${formatBytes(draftImage.metadata.byteSize)} ${draftImage.metadata.mimeType === 'image/png' ? '(PNG)' : '(auto-converts to lossless PNG on save)'}`
+      ? `${draftImage.metadata.width}×${draftImage.metadata.height} • ${formatBytes(draftImage.metadata.byteSize)} ${draftImage.metadata.mimeType === 'image/png' ? '(Original lossless PNG — untouched)' : '(Full-resolution lossless PNG on save)'}`
       : existingAsset !== null
-        ? `${existingAsset.width}×${existingAsset.height} • ${formatBytes(existingAsset.byteSize)} (PNG)`
+        ? `${existingAsset.width}×${existingAsset.height} • ${formatBytes(existingAsset.byteSize)} (Lossless PNG)`
         : null;
 
   return (
@@ -150,8 +150,8 @@ export function ImageMacroEditor({
               to paste a screenshot
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              Supports PNG, JPEG, and static WebP (up to 5 MiB). Stored as
-              lossless PNG for instant trigger delivery.
+              Full native resolution, zero compression (PNG kept bit-for-bit;
+              JPEG/WebP saved as lossless PNG, up to 5 MiB).
             </p>
           </div>
         )}

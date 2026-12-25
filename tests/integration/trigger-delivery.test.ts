@@ -32,7 +32,7 @@ import { DexieMacroRepository } from '../../src/infrastructure/persistence/macro
 import { DexieProfileRepository } from '../../src/infrastructure/persistence/profile-repository';
 
 function makeMinimalPngBytes(width = 64, height = 64): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(24);
+  const bytes = new Uint8Array(new ArrayBuffer(24));
   bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
   bytes[11] = 13;
   bytes.set([0x49, 0x48, 0x44, 0x52], 12);
@@ -66,7 +66,7 @@ describe('Milestone 3 & 4 — Catalog, Text/Image Delivery & Guarded Auto-Paste'
 
   beforeEach(() => {
     db = createDatabase({
-      name: `shihab-m4-test-${crypto.randomUUID()}`,
+      name: `shihab-m5-test-${crypto.randomUUID()}`,
       indexedDB,
       IDBKeyRange,
     });
@@ -184,13 +184,14 @@ describe('Milestone 3 & 4 — Catalog, Text/Image Delivery & Guarded Auto-Paste'
     }
   });
 
-  it('delivers Image macros via warm companion and supports one-use guarded auto-paste', async () => {
+  it('delivers lossless PNG Image macros untouched via warm companion and supports one-use guarded auto-paste', async () => {
     await profileService.setPasteMode('automatic');
+    const originalBytes = makeMinimalPngBytes(64, 64);
 
     const { macro } = await macroService.createImageMacro({
       title: 'Checkout Screenshot',
       trigger: ';img-checkout',
-      image: { bytes: makeMinimalPngBytes(64, 64), originalFilename: 'c.png' },
+      image: { bytes: originalBytes, originalFilename: 'c.png' },
     });
 
     const sender = { tabId: 10, windowId: 2, frameId: 0 };
@@ -208,6 +209,7 @@ describe('Milestone 3 & 4 — Catalog, Text/Image Delivery & Guarded Auto-Paste'
 
     expect(execRes.ok).toBe(true);
     expect(writtenImages).toHaveLength(1);
+    expect(writtenImages[0]).toEqual(originalBytes);
     if (execRes.ok) {
       expect(execRes.mode).toBe('automatic-ready');
       expect(execRes.pasteToken).toBeDefined();

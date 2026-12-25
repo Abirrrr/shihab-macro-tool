@@ -11,7 +11,10 @@ import {
   DEFAULT_PROFILE_CONFIG,
   type ProfileConfig,
 } from '../../domain/profile/types';
-import { openManagerTab } from '../../infrastructure/runtime/navigation';
+import {
+  openManagerTab,
+  openQuickAddWindow,
+} from '../../infrastructure/runtime/navigation';
 import type { AppServices } from '../../infrastructure/runtime/services';
 import { ProfileSetupBanner } from '../components/ProfileSetupBanner';
 import { filterMacros, type MacroFilterKind } from '../utils/search';
@@ -19,11 +22,13 @@ import { filterMacros, type MacroFilterKind } from '../utils/search';
 interface PopupAppProps {
   readonly services: AppServices;
   readonly onOpenManager?: (hash?: string) => Promise<void> | void;
+  readonly onOpenQuickAdd?: () => Promise<void> | void;
 }
 
 export function PopupApp({
   services,
   onOpenManager = openManagerTab,
+  onOpenQuickAdd = openQuickAddWindow,
 }: PopupAppProps) {
   const [profile, setProfile] = useState<ProfileConfig>(DEFAULT_PROFILE_CONFIG);
   const [profileLoaded, setProfileLoaded] = useState(false);
@@ -155,11 +160,11 @@ export function PopupApp({
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            onClick={() => void onOpenManager('new-text')}
-            title="Create new macro"
+            onClick={() => void onOpenQuickAdd()}
+            title="Quick-add macro from clipboard (Ctrl+Shift+S)"
             className="rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500"
           >
-            + Add
+            + Quick Add
           </button>
           <button
             type="button"
@@ -299,7 +304,7 @@ export function PopupApp({
                       <p className="mt-0.5 truncate text-[11px] text-slate-400">
                         {macro.kind === 'text'
                           ? macro.compiled.plainText.replaceAll('\n', ' ')
-                          : 'Image macro (PNG)'}
+                          : 'Image macro (Lossless PNG)'}
                       </p>
                     </div>
 

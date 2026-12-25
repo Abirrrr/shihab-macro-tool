@@ -5,6 +5,8 @@ export const TEXT_CLIPBOARD_PERMISSIONS = [
 
 export const NATIVE_MESSAGING_PERMISSIONS = ['nativeMessaging'] as const;
 
+export const CLIPBOARD_READ_PERMISSIONS = ['clipboardRead'] as const;
+
 interface ChromePermissionsLike {
   contains(
     details: { permissions: string[] },
@@ -68,4 +70,12 @@ export async function hasNativeMessagingPermission(): Promise<boolean> {
 
 export async function requestNativeMessagingPermission(): Promise<boolean> {
   return requestPermissions(NATIVE_MESSAGING_PERMISSIONS);
+}
+
+export async function hasClipboardReadPermission(): Promise<boolean> {
+  return containsPermissions(CLIPBOARD_READ_PERMISSIONS);
+}
+
+export async function requestClipboardReadPermission(): Promise<boolean> {
+  return requestPermissions(CLIPBOARD_READ_PERMISSIONS);
 }
