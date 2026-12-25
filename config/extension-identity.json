@@ -1,0 +1,6 @@
+{
+  "productName": "Shihab Macro Tool",
+  "nativeHostName": "com.shihabmacrotool.clipboard_companion",
+  "driveRootFolderName": "Shihab Macro Tool Backups",
+  "manifestKeyNote": "Add stable public key here before registering OAuth client and shared HKCU Native Messaging host."
+}
