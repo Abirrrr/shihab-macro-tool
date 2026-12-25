@@ -129,9 +129,11 @@ export function PopupApp({
     <div className="flex w-[380px] flex-col bg-slate-950 text-slate-100">
       <header className="flex items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-600 text-xs font-bold text-white">
-            S
-          </span>
+          <img
+            src="/icon/32.png"
+            alt=""
+            className="h-6 w-6 shrink-0 object-contain"
+          />
           <span className="truncate text-xs font-semibold tracking-tight text-slate-100">
             Shihab Macro Tool
           </span>

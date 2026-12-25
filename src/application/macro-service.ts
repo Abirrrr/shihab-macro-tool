@@ -40,6 +40,10 @@ export interface PngNormalizer {
   }): Promise<NormalizedPngResult>;
 }
 
+export interface MacroServiceHooks {
+  readonly onCatalogChanged?: () => void | Promise<void>;
+}
+
 export interface SaveTextMacroInput {
   readonly title: string;
   readonly trigger?: string | null;
@@ -69,10 +73,16 @@ export interface UpdateImageMacroInput {
 export class MacroService {
   private readonly repo: MacroRepository;
   private readonly pngNormalizer: PngNormalizer;
+  private readonly hooks: MacroServiceHooks;
 
-  constructor(repo: MacroRepository, pngNormalizer: PngNormalizer) {
+  constructor(
+    repo: MacroRepository,
+    pngNormalizer: PngNormalizer,
+    hooks: MacroServiceHooks = {},
+  ) {
     this.repo = repo;
     this.pngNormalizer = pngNormalizer;
+    this.hooks = hooks;
   }
 
   async createTextMacro(input: SaveTextMacroInput): Promise<TextMacroEntry> {
@@ -81,13 +91,15 @@ export class MacroService {
     const tags = normalizeTags(input.tags ?? []);
     const compiled = compileRichContent(input.content);
 
-    return this.repo.createText({
+    const created = await this.repo.createText({
       title,
       trigger,
       tags,
       content: input.content,
       compiled,
     });
+    await this.notifyCatalogChanged();
+    return created;
   }
 
   async updateTextMacro(
@@ -99,13 +111,15 @@ export class MacroService {
     const tags = normalizeTags(input.tags ?? []);
     const compiled = compileRichContent(input.content);
 
-    return this.repo.updateText(id, {
+    const updated = await this.repo.updateText(id, {
       title,
       trigger,
       tags,
       content: input.content,
       compiled,
     });
+    await this.notifyCatalogChanged();
+    return updated;
   }
 
   async createImageMacro(input: SaveImageMacroInput): Promise<{
@@ -118,7 +132,7 @@ export class MacroService {
 
     const normalizedAsset = await this.prepareImageAsset(input.image, 0);
 
-    return this.repo.createImage({
+    const result = await this.repo.createImage({
       title,
       trigger,
       tags,
@@ -127,6 +141,8 @@ export class MacroService {
         originalFilename: input.image.originalFilename ?? null,
       },
     });
+    await this.notifyCatalogChanged();
+    return result;
   }
 
   async updateImageMacro(
@@ -154,12 +170,14 @@ export class MacroService {
       };
     }
 
-    return this.repo.updateImage(id, {
+    const result = await this.repo.updateImage(id, {
       title,
       trigger,
       tags,
       ...(replacementAsset !== undefined ? { replacementAsset } : {}),
     });
+    await this.notifyCatalogChanged();
+    return result;
   }
 
   async getMacro(id: string): Promise<MacroEntry | undefined> {
@@ -181,7 +199,20 @@ export class MacroService {
   }
 
   async deleteMacro(id: string): Promise<boolean> {
-    return this.repo.delete(id);
+    const deleted = await this.repo.delete(id);
+    if (deleted) {
+      await this.notifyCatalogChanged();
+    }
+    return deleted;
+  }
+
+  private async notifyCatalogChanged(): Promise<void> {
+    if (this.hooks.onCatalogChanged === undefined) return;
+    try {
+      await this.hooks.onCatalogChanged();
+    } catch {
+      // Best-effort notification: persistence has already succeeded.
+    }
   }
 
   private async prepareImageAsset(

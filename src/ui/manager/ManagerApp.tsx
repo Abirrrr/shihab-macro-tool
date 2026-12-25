@@ -17,6 +17,11 @@ import {
   type PasteMode,
   type ProfileConfig,
 } from '../../domain/profile/types';
+import {
+  hasTextClipboardPermission,
+  isPermissionsApiAvailable,
+  requestTextClipboardPermission,
+} from '../../infrastructure/clipboard/permissions';
 import type { AppServices } from '../../infrastructure/runtime/services';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ProfileSetupBanner } from '../components/ProfileSetupBanner';
@@ -105,6 +110,9 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
   const [profileNameDraft, setProfileNameDraft] = useState('');
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
+  const [clipboardPermGranted, setClipboardPermGranted] = useState(false);
+  const [clipboardPermAvailable] = useState(() => isPermissionsApiAvailable());
+  const [requestingClipboardPerm, setRequestingClipboardPerm] = useState(false);
 
   const editorContainerRef = useRef<HTMLDivElement>(null);
 
@@ -133,6 +141,12 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
       setProfileLoaded(true);
       setMacros(loadedMacros);
       setLoading(false);
+      if (isPermissionsApiAvailable()) {
+        const granted = await hasTextClipboardPermission();
+        if (!cancelled) {
+          setClipboardPermGranted(granted);
+        }
+      }
     }
     void init();
     return () => {
@@ -315,6 +329,22 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
     );
   }
 
+  async function handleEnableClipboardDelivery() {
+    setRequestingClipboardPerm(true);
+    setSettingsMessage(null);
+    try {
+      const granted = await requestTextClipboardPermission();
+      setClipboardPermGranted(granted);
+      setSettingsMessage(
+        granted
+          ? 'Trigger Clipboard Delivery enabled! Type ;trigger + Space in any web editor.'
+          : 'Clipboard permission was not granted. Manual Copy in Popup/Manager still works.',
+      );
+    } finally {
+      setRequestingClipboardPerm(false);
+    }
+  }
+
   const navClass = (active: boolean) =>
     `rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
       active
@@ -327,9 +357,11 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
       <header className="sticky top-0 z-20 border-b border-slate-800 bg-slate-950/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">
-              S
-            </div>
+            <img
+              src="/icon/48.png"
+              alt=""
+              className="h-8 w-8 shrink-0 object-contain"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-semibold tracking-tight text-slate-100">
@@ -723,6 +755,47 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                 </p>
               </div>
             </form>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-100">
+                    Trigger Clipboard Delivery
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Allows <code>;trigger + Space</code> in Intercom, Crisp, and
+                    web editors to copy pre-compiled rich Text macros via an
+                    offscreen clipboard transport.
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                    clipboardPermGranted
+                      ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border border-amber-500/40 bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  {clipboardPermGranted ? 'Enabled' : 'Not enabled'}
+                </span>
+              </div>
+
+              {!clipboardPermGranted && (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    disabled={
+                      !clipboardPermAvailable || requestingClipboardPerm
+                    }
+                    onClick={() => void handleEnableClipboardDelivery()}
+                    className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  >
+                    {requestingClipboardPerm
+                      ? 'Requesting permission...'
+                      : 'Enable Trigger Clipboard Delivery'}
+                  </button>
+                </div>
+              )}
+            </div>
 
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
               <h2 className="text-base font-semibold text-slate-100">

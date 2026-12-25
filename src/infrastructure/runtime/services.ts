@@ -1,5 +1,6 @@
 import { MacroService } from '../../application/macro-service';
 import { ProfileService } from '../../application/profile-service';
+import type { CatalogRefreshRequestMessage } from '../../domain/delivery/protocol';
 import {
   BrowserMacroClipboardWriter,
   type MacroClipboardWriter,
@@ -15,6 +16,36 @@ export interface AppServices {
   readonly clipboardWriter: MacroClipboardWriter;
 }
 
+function notifyBackgroundCatalogRefresh(): void {
+  const runtime = (
+    globalThis as typeof globalThis & {
+      chrome?: {
+        runtime?: {
+          sendMessage?: (
+            message: CatalogRefreshRequestMessage,
+          ) => Promise<unknown> | void;
+        };
+      };
+    }
+  ).chrome?.runtime;
+
+  if (typeof runtime?.sendMessage !== 'function') return;
+
+  try {
+    const maybePromise = runtime.sendMessage({
+      type: 'catalog:refresh-request',
+    });
+    if (
+      maybePromise !== undefined &&
+      typeof (maybePromise as Promise<unknown>).catch === 'function'
+    ) {
+      void (maybePromise as Promise<unknown>).catch(() => undefined);
+    }
+  } catch {
+    // Ignore when background worker is unavailable (e.g., unit tests).
+  }
+}
+
 let cachedServices: AppServices | undefined;
 
 export function getAppServices(): AppServices {
@@ -24,6 +55,7 @@ export function getAppServices(): AppServices {
       macroService: new MacroService(
         new DexieMacroRepository(db),
         new BrowserPngNormalizer(),
+        { onCatalogChanged: notifyBackgroundCatalogRefresh },
       ),
       profileService: new ProfileService(new DexieProfileRepository(db)),
       clipboardWriter: new BrowserMacroClipboardWriter(),
