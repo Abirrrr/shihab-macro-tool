@@ -5,6 +5,9 @@ dist/
 coverage/
 test-results/
 playwright-report/
+native/**/bin/
+native/**/obj/
+native/**/publish/
 *.local
 *.log
 .DS_Store

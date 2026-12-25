@@ -1,5 +1,10 @@
 import { defineBackground } from 'wxt/utils/define-background';
-import { DeliveryCoordinator } from '../application/delivery-coordinator';
+import extensionIdentity from '../../config/extension-identity.json';
+import {
+  DeliveryCoordinator,
+  type BrowserSenderSafetyChecker,
+  type TriggerSenderIdentity,
+} from '../application/delivery-coordinator';
 import {
   TriggerCatalogCoordinator,
   TriggerCatalogService,
@@ -7,24 +12,50 @@ import {
 } from '../application/trigger-catalog';
 import {
   isCatalogRefreshRequestMessage,
+  isCommitAutoPasteRequestMessage,
   isExecuteTriggerRequestMessage,
+  isGetCompanionStatusRequestMessage,
   TRIGGER_CATALOG_PORT_NAME,
 } from '../domain/delivery/protocol';
+import {
+  WarmNativeCompanionClient,
+  type NativeMessagingChromeApi,
+} from '../infrastructure/clipboard/native-client';
 import {
   OffscreenTextClipboardTransport,
   type OffscreenChromeApi,
 } from '../infrastructure/clipboard/offscreen-text';
 import { createDatabase } from '../infrastructure/persistence/database';
 import { DexieMacroRepository } from '../infrastructure/persistence/macro-repository';
+import { DexieProfileRepository } from '../infrastructure/persistence/profile-repository';
 import {
+  recoverOpenHttpTabs,
   registerContentScriptLifecycleRecovery,
   type LifecycleRecoveryChromeApi,
 } from './trigger/lifecycle-recovery';
 
+interface ChromeMessageSenderLike {
+  readonly tab?: { readonly id?: number; readonly windowId?: number };
+  readonly frameId?: number;
+}
+
 interface BackgroundChromeApi
-  extends OffscreenChromeApi, LifecycleRecoveryChromeApi {
+  extends
+    OffscreenChromeApi,
+    LifecycleRecoveryChromeApi,
+    NativeMessagingChromeApi {
+  readonly tabs?: LifecycleRecoveryChromeApi['tabs'] & {
+    get?(tabId: number): Promise<{
+      readonly active?: boolean;
+      readonly windowId?: number;
+    }>;
+  };
+  readonly windows?: {
+    get?(windowId: number): Promise<{ readonly focused?: boolean }>;
+  };
   readonly runtime?: OffscreenChromeApi['runtime'] &
-    LifecycleRecoveryChromeApi['runtime'] & {
+    LifecycleRecoveryChromeApi['runtime'] &
+    NativeMessagingChromeApi['runtime'] & {
       readonly onConnect?: {
         addListener(
           listener: (port: CatalogSubscriberPort & { name: string }) => void,
@@ -34,12 +65,55 @@ interface BackgroundChromeApi
         addListener(
           listener: (
             message: unknown,
-            sender: unknown,
+            sender: ChromeMessageSenderLike,
             sendResponse: (response: unknown) => void,
           ) => boolean | void,
         ): void;
       };
     };
+}
+
+function toSenderIdentity(
+  sender: ChromeMessageSenderLike | undefined,
+): TriggerSenderIdentity {
+  return {
+    ...(sender?.tab?.id !== undefined ? { tabId: sender.tab.id } : {}),
+    ...(sender?.tab?.windowId !== undefined
+      ? { windowId: sender.tab.windowId }
+      : {}),
+    ...(sender?.frameId !== undefined ? { frameId: sender.frameId } : {}),
+  };
+}
+
+function createBrowserSafetyChecker(
+  chromeApi: BackgroundChromeApi,
+): BrowserSenderSafetyChecker {
+  return {
+    async isSenderActiveAndFocused(sender: TriggerSenderIdentity) {
+      if (sender.tabId === undefined || sender.windowId === undefined) {
+        return false;
+      }
+      if (
+        typeof chromeApi.tabs?.get !== 'function' ||
+        typeof chromeApi.windows?.get !== 'function'
+      ) {
+        return false;
+      }
+      try {
+        const [tab, win] = await Promise.all([
+          chromeApi.tabs.get(sender.tabId),
+          chromeApi.windows.get(sender.windowId),
+        ]);
+        return (
+          tab.active === true &&
+          tab.windowId === sender.windowId &&
+          win.focused === true
+        );
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 export default defineBackground(() => {
@@ -51,14 +125,24 @@ export default defineBackground(() => {
 
   const db = createDatabase();
   const macroRepo = new DexieMacroRepository(db);
+  const profileRepo = new DexieProfileRepository(db);
   const catalogService = new TriggerCatalogService(macroRepo);
   const catalogCoordinator = new TriggerCatalogCoordinator(catalogService);
 
   const textClipboard = new OffscreenTextClipboardTransport(chromeApi);
+  const nativeCompanion = new WarmNativeCompanionClient(
+    extensionIdentity.nativeHostName,
+    chromeApi,
+  );
   const deliveryCoordinator = new DeliveryCoordinator({
     repo: macroRepo,
+    profileRepo,
     textClipboard,
+    nativeCompanion,
+    browserSafety: createBrowserSafetyChecker(chromeApi),
     getCurrentEpoch: () => catalogCoordinator.getEpoch(),
+    getRuntimeId: () => chromeApi.runtime?.id,
+    expectedExtensionId: extensionIdentity.extensionId,
   });
 
   // Always-on lifecycle recovery for open HTTP/HTTPS tabs on install/reload/startup
@@ -71,26 +155,55 @@ export default defineBackground(() => {
   });
 
   // Runtime message routing using native sendResponse + return true for MV3 reliability
-  runtime.onMessage?.addListener((message, _sender, sendResponse) => {
+  runtime.onMessage?.addListener((message, sender, sendResponse) => {
     if (isCatalogRefreshRequestMessage(message)) {
-      void catalogCoordinator
-        .invalidateAndRepublish()
-        .then((snapshot) =>
-          sendResponse({ ok: true, revision: snapshot.revision }),
-        )
-        .catch(() => sendResponse({ ok: false }));
+      void (async () => {
+        const snapshot = await catalogCoordinator.invalidateAndRepublish();
+        // If no open tabs are connected yet, auto-recover them so new macros work without refreshing
+        if (catalogCoordinator.getConnectedPortCount() === 0) {
+          await recoverOpenHttpTabs(chromeApi);
+        }
+        sendResponse({ ok: true, revision: snapshot.revision });
+      })().catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
+    if (isGetCompanionStatusRequestMessage(message)) {
+      void deliveryCoordinator
+        .getCompanionStatus()
+        .then((status) => sendResponse(status))
+        .catch(() =>
+          sendResponse({
+            status: 'error',
+            message: 'Could not check Windows Companion status.',
+          }),
+        );
       return true;
     }
 
     if (isExecuteTriggerRequestMessage(message)) {
       void deliveryCoordinator
-        .executeTrigger(message)
+        .executeTrigger(message, toSenderIdentity(sender))
         .then((response) => sendResponse(response))
         .catch(() =>
           sendResponse({
             ok: false,
             code: 'unexpected-delivery-failure',
             message: 'Macro delivery failed unexpectedly. Trigger preserved.',
+          }),
+        );
+      return true;
+    }
+
+    if (isCommitAutoPasteRequestMessage(message)) {
+      void deliveryCoordinator
+        .commitAutoPaste(message, toSenderIdentity(sender))
+        .then((response) => sendResponse(response))
+        .catch(() =>
+          sendResponse({
+            ok: true,
+            pasted: false,
+            message: 'Copied — press Ctrl+V',
           }),
         );
       return true;

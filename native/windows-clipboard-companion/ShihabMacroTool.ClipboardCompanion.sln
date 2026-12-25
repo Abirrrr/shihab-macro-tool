@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShihabMacroTool.ClipboardCompanion", "src\ShihabMacroTool.ClipboardCompanion\ShihabMacroTool.ClipboardCompanion.csproj", "{B4C6D241-1C5E-4D1F-9E2A-7B9F8B3E1A01}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ShihabMacroTool.ClipboardCompanion.Tests", "tests\ShihabMacroTool.ClipboardCompanion.Tests\ShihabMacroTool.ClipboardCompanion.Tests.csproj", "{C8D3E152-2D6F-4E2A-8F3B-8C0A9C4F2B02}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B4C6D241-1C5E-4D1F-9E2A-7B9F8B3E1A01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4C6D241-1C5E-4D1F-9E2A-7B9F8B3E1A01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4C6D241-1C5E-4D1F-9E2A-7B9F8B3E1A01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4C6D241-1C5E-4D1F-9E2A-7B9F8B3E1A01}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C8D3E152-2D6F-4E2A-8F3B-8C0A9C4F2B02}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C8D3E152-2D6F-4E2A-8F3B-8C0A9C4F2B02}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C8D3E152-2D6F-4E2A-8F3B-8C0A9C4F2B02}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C8D3E152-2D6F-4E2A-8F3B-8C0A9C4F2B02}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

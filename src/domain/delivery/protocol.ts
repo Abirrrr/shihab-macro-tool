@@ -1,6 +1,7 @@
 import type { MacroKind } from '../macro/types';
 
 export const TRIGGER_CATALOG_PORT_NAME = 'shihab-macro-trigger-catalog';
+export const NATIVE_PROTOCOL_VERSION = 1;
 
 export interface TriggerCatalogEntry {
   readonly id: string;
@@ -40,24 +41,64 @@ export interface ExecuteTriggerRequestMessage {
   readonly kind: MacroKind;
 }
 
+export interface CommitAutoPasteRequestMessage {
+  readonly type: 'delivery:commit-auto-paste';
+  readonly requestId: string;
+  readonly pasteToken: string;
+}
+
+export interface CommitAutoPasteResponse {
+  readonly ok: boolean;
+  readonly pasted: boolean;
+  readonly message: string;
+}
+
+export interface GetCompanionStatusRequestMessage {
+  readonly type: 'companion:get-status';
+}
+
+export type CompanionConnectionStatus =
+  'ready' | 'permission-required' | 'not-installed' | 'incompatible' | 'error';
+
+export interface CompanionStatusResponse {
+  readonly status: CompanionConnectionStatus;
+  readonly hostVersion?: string;
+  readonly persistent?: boolean;
+  readonly message: string;
+}
+
+export interface NativePasteContext {
+  readonly foregroundHwnd: string;
+  readonly rootHwnd: string;
+  readonly processId: number;
+  readonly clipboardSequenceNumber: number;
+}
+
 export type DeliveryFailureCode =
   | 'stale-catalog'
   | 'stale-trigger'
   | 'macro-unavailable'
+  | 'asset-unavailable'
   | 'delivery-busy'
   | 'permission-required'
+  | 'native-permission-required'
+  | 'companion-unavailable'
+  | 'companion-incompatible'
+  | 'native-clipboard-busy'
+  | 'native-clipboard-failed'
+  | 'native-invalid-png'
   | 'offscreen-create-failed'
   | 'offscreen-message-failed'
   | 'clipboard-copy-event-unavailable'
   | 'clipboard-copy-command-failed'
   | 'clipboard-copy-data-failed'
-  | 'image-companion-required'
   | 'unexpected-delivery-failure';
 
 export interface ExecuteTriggerSuccessResponse {
   readonly ok: true;
   readonly kind: MacroKind;
-  readonly mode: 'clipboard-only';
+  readonly mode: 'clipboard-only' | 'automatic-ready';
+  readonly pasteToken?: string;
   readonly message: string;
 }
 
@@ -127,6 +168,23 @@ export function isExecuteTriggerRequestMessage(
     typeof value.trigger === 'string' &&
     (value.kind === 'text' || value.kind === 'image')
   );
+}
+
+export function isCommitAutoPasteRequestMessage(
+  value: unknown,
+): value is CommitAutoPasteRequestMessage {
+  return (
+    isRecord(value) &&
+    value.type === 'delivery:commit-auto-paste' &&
+    typeof value.requestId === 'string' &&
+    typeof value.pasteToken === 'string'
+  );
+}
+
+export function isGetCompanionStatusRequestMessage(
+  value: unknown,
+): value is GetCompanionStatusRequestMessage {
+  return isRecord(value) && value.type === 'companion:get-status';
 }
 
 export function isOffscreenWriteTextMessage(

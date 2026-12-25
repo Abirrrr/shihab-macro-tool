@@ -3,6 +3,8 @@ export const TEXT_CLIPBOARD_PERMISSIONS = [
   'offscreen',
 ] as const;
 
+export const NATIVE_MESSAGING_PERMISSIONS = ['nativeMessaging'] as const;
+
 interface ChromePermissionsLike {
   contains(
     details: { permissions: string[] },
@@ -26,28 +28,44 @@ export function isPermissionsApiAvailable(): boolean {
   return getChromePermissions() !== undefined;
 }
 
-export async function hasTextClipboardPermission(): Promise<boolean> {
+async function containsPermissions(
+  permissions: readonly string[],
+): Promise<boolean> {
   const api = getChromePermissions();
   if (api === undefined) return false;
   try {
-    const result = await api.contains({
-      permissions: [...TEXT_CLIPBOARD_PERMISSIONS],
-    });
+    const result = await api.contains({ permissions: [...permissions] });
     return result === true;
   } catch {
     return false;
   }
 }
 
-export async function requestTextClipboardPermission(): Promise<boolean> {
+async function requestPermissions(
+  permissions: readonly string[],
+): Promise<boolean> {
   const api = getChromePermissions();
   if (api === undefined) return false;
   try {
-    const granted = await api.request({
-      permissions: [...TEXT_CLIPBOARD_PERMISSIONS],
-    });
+    const granted = await api.request({ permissions: [...permissions] });
     return granted === true;
   } catch {
     return false;
   }
+}
+
+export async function hasTextClipboardPermission(): Promise<boolean> {
+  return containsPermissions(TEXT_CLIPBOARD_PERMISSIONS);
+}
+
+export async function requestTextClipboardPermission(): Promise<boolean> {
+  return requestPermissions(TEXT_CLIPBOARD_PERMISSIONS);
+}
+
+export async function hasNativeMessagingPermission(): Promise<boolean> {
+  return containsPermissions(NATIVE_MESSAGING_PERMISSIONS);
+}
+
+export async function requestNativeMessagingPermission(): Promise<boolean> {
+  return requestPermissions(NATIVE_MESSAGING_PERMISSIONS);
 }

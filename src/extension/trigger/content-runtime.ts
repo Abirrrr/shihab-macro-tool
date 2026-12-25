@@ -1,6 +1,8 @@
 import {
   isCatalogPortMessage,
   TRIGGER_CATALOG_PORT_NAME,
+  type CommitAutoPasteRequestMessage,
+  type CommitAutoPasteResponse,
   type ExecuteTriggerRequestMessage,
   type ExecuteTriggerResponse,
   type TriggerCatalogEntry,
@@ -8,6 +10,7 @@ import {
 import {
   executeCompareAndSwapCleanup,
   findTriggerCandidate,
+  isPendingCleanupStillFocused,
   resolveFocusedEditable,
 } from './editor-adapter';
 import { showDeliveryToast } from './toast';
@@ -24,11 +27,13 @@ export interface ContentPortLike {
 
 export interface ContentRuntimeChromeApi {
   connect(connectInfo: { name: string }): ContentPortLike;
-  sendMessage(message: ExecuteTriggerRequestMessage): Promise<unknown>;
+  sendMessage(
+    message: ExecuteTriggerRequestMessage | CommitAutoPasteRequestMessage,
+  ): Promise<unknown>;
 }
 
 const RUNTIME_INSTANCE_KEY = '__shihabMacroToolTriggerRuntime__';
-const RECONNECT_DELAYS_MS = [500, 1500, 4000, 8000] as const;
+const RECONNECT_DELAYS_MS = [250, 1000, 3000, 6000] as const;
 
 export class TriggerContentRuntime {
   private readonly runtimeApi: ContentRuntimeChromeApi;
@@ -47,6 +52,19 @@ export class TriggerContentRuntime {
     this.handleKeydown(event);
   };
 
+  private readonly boundWakeReconnect = () => {
+    if (this.disposed) return;
+    if (this.doc.visibilityState === 'hidden') return;
+    if (this.port === null || this.activeEpoch === null) {
+      if (this.reconnectTimer !== null) {
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      this.reconnectAttempt = 0;
+      this.connectCatalogPort();
+    }
+  };
+
   constructor(
     runtimeApi: ContentRuntimeChromeApi,
     doc: Document,
@@ -60,6 +78,8 @@ export class TriggerContentRuntime {
   start(): void {
     if (this.disposed) return;
     this.doc.addEventListener('keydown', this.boundKeydown, true);
+    this.doc.addEventListener('visibilitychange', this.boundWakeReconnect);
+    this.win.addEventListener('focus', this.boundWakeReconnect);
     this.connectCatalogPort();
   }
 
@@ -67,6 +87,8 @@ export class TriggerContentRuntime {
     if (this.disposed) return;
     this.disposed = true;
     this.doc.removeEventListener('keydown', this.boundKeydown, true);
+    this.doc.removeEventListener('visibilitychange', this.boundWakeReconnect);
+    this.win.removeEventListener('focus', this.boundWakeReconnect);
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -86,13 +108,20 @@ export class TriggerContentRuntime {
   }
 
   private connectCatalogPort(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.port !== null) return;
 
     let port: ContentPortLike;
     try {
       port = this.runtimeApi.connect({ name: TRIGGER_CATALOG_PORT_NAME });
-    } catch {
+    } catch (err) {
       this.clearCatalog();
+      if (
+        err instanceof Error &&
+        err.message.toLowerCase().includes('context invalidated')
+      ) {
+        this.dispose();
+        return;
+      }
       this.scheduleReconnect();
       return;
     }
@@ -133,7 +162,7 @@ export class TriggerContentRuntime {
     const delay =
       RECONNECT_DELAYS_MS[
         Math.min(this.reconnectAttempt, RECONNECT_DELAYS_MS.length - 1)
-      ] ?? 8000;
+      ] ?? 6000;
     this.reconnectAttempt += 1;
 
     this.reconnectTimer = setTimeout(() => {
@@ -188,68 +217,106 @@ export class TriggerContentRuntime {
       kind: matched.entry.kind,
     };
 
-    void this.runtimeApi
-      .sendMessage(request)
-      .then((raw) => {
-        if (this.disposed) return;
-        const response = raw as ExecuteTriggerResponse | undefined;
-        if (response === undefined || typeof response !== 'object') {
-          showDeliveryToast(
-            this.doc,
-            'Could not reach Shihab Macro Tool. Trigger preserved.',
-            'error',
-          );
-          return;
-        }
+    void this.runDeliverySequence(
+      request,
+      capturedEpoch,
+      matched.cleanup,
+    ).finally(() => {
+      this.inFlight = false;
+    });
+  }
 
-        if (!response.ok) {
-          showDeliveryToast(
-            this.doc,
-            response.message,
-            response.code === 'image-companion-required' ? 'info' : 'error',
-          );
-          return;
-        }
+  private async runDeliverySequence(
+    request: ExecuteTriggerRequestMessage,
+    capturedEpoch: number,
+    cleanup: Parameters<typeof executeCompareAndSwapCleanup>[0],
+  ): Promise<void> {
+    let raw: unknown;
+    try {
+      raw = await this.runtimeApi.sendMessage(request);
+    } catch {
+      if (!this.disposed) {
+        showDeliveryToast(
+          this.doc,
+          'Macro delivery interrupted. Trigger preserved.',
+          'error',
+        );
+      }
+      return;
+    }
 
-        if (this.activeEpoch !== capturedEpoch) {
-          showDeliveryToast(
-            this.doc,
-            `${response.message} (trigger unchanged)`,
-            'info',
-          );
-          return;
-        }
+    if (this.disposed) return;
 
-        const cleanupResult = executeCompareAndSwapCleanup(matched.cleanup);
-        if (cleanupResult === 'cleaned') {
-          showDeliveryToast(this.doc, response.message, 'success');
-        } else {
-          showDeliveryToast(
-            this.doc,
-            `${response.message} (trigger unchanged)`,
-            'info',
-          );
-        }
-      })
-      .catch(() => {
+    const response = raw as ExecuteTriggerResponse | undefined;
+    if (response === undefined || typeof response !== 'object') {
+      showDeliveryToast(
+        this.doc,
+        'Could not reach Shihab Macro Tool. Trigger preserved.',
+        'error',
+      );
+      return;
+    }
+
+    if (!response.ok) {
+      showDeliveryToast(this.doc, response.message, 'error');
+      return;
+    }
+
+    if (this.activeEpoch !== capturedEpoch) {
+      showDeliveryToast(
+        this.doc,
+        `${response.message} (trigger unchanged)`,
+        'info',
+      );
+      return;
+    }
+
+    const cleanupResult = executeCompareAndSwapCleanup(cleanup);
+    if (cleanupResult !== 'cleaned') {
+      showDeliveryToast(
+        this.doc,
+        `${response.message} (trigger unchanged)`,
+        'info',
+      );
+      return;
+    }
+
+    // Opt-in Windows guarded automatic Ctrl+V paste
+    if (
+      response.mode === 'automatic-ready' &&
+      response.pasteToken !== undefined &&
+      isPendingCleanupStillFocused(cleanup)
+    ) {
+      try {
+        const commitRaw = (await this.runtimeApi.sendMessage({
+          type: 'delivery:commit-auto-paste',
+          requestId: request.requestId,
+          pasteToken: response.pasteToken,
+        })) as CommitAutoPasteResponse | undefined;
+
         if (!this.disposed) {
-          showDeliveryToast(
-            this.doc,
-            'Macro delivery interrupted. Trigger preserved.',
-            'error',
-          );
+          if (commitRaw?.pasted === true) {
+            showDeliveryToast(this.doc, commitRaw.message, 'success');
+          } else {
+            showDeliveryToast(
+              this.doc,
+              commitRaw?.message ?? response.message,
+              'success',
+            );
+          }
         }
-      })
-      .finally(() => {
-        this.inFlight = false;
-      });
+        return;
+      } catch {
+        // Safe fallback: clipboard is already prepared.
+      }
+    }
+
+    if (!this.disposed) {
+      showDeliveryToast(this.doc, response.message, 'success');
+    }
   }
 }
 
-/**
- * Ensures re-injection during extension reload/update cleanly tears down any
- * previous runtime instance before mounting the new one (zero duplicate listeners).
- */
 export function bootstrapTriggerContentRuntime(
   globalObj: Record<string, unknown>,
   createRuntime: () => TriggerContentRuntime,

@@ -21,3 +21,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm validate
+
+  native-companion:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test native/windows-clipboard-companion/ShihabMacroTool.ClipboardCompanion.sln -c Release
+      - run: dotnet publish native/windows-clipboard-companion/src/ShihabMacroTool.ClipboardCompanion/ShihabMacroTool.ClipboardCompanion.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:ExpectedExtensionOrigin="chrome-extension://peeadhmggneemibdbdegmaikjekalgdd/"

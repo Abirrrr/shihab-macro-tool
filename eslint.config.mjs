@@ -10,6 +10,7 @@ export default tseslint.config(
       '.wxt/**',
       'dist/**',
       'coverage/**',
+      'native/**',
     ],
   },
   js.configs.recommended,

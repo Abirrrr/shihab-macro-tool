@@ -33,6 +33,7 @@ export function PopupApp({
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<MacroFilterKind>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -78,7 +79,11 @@ export function PopupApp({
   async function handleCopy(macro: MacroEntry) {
     try {
       await services.clipboardWriter.copyMacro(macro, loadAsset);
+      setCopiedId(macro.id);
       setToast(`Copied "${macro.title}" — press Ctrl+V`);
+      setTimeout(() => {
+        setCopiedId((current) => (current === macro.id ? null : current));
+      }, 1500);
     } catch (err) {
       setToast(
         err instanceof Error ? err.message : 'Could not copy to clipboard.',
@@ -126,7 +131,7 @@ export function PopupApp({
   }
 
   return (
-    <div className="flex w-[380px] flex-col bg-slate-950 text-slate-100">
+    <div className="flex w-[390px] flex-col bg-slate-950 text-slate-100">
       <header className="flex items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <img
@@ -256,41 +261,62 @@ export function PopupApp({
               </button>
             </div>
           ) : (
-            <ul role="listbox" aria-label="Macro results" className="space-y-1">
+            <ul
+              role="listbox"
+              aria-label="Macro results"
+              className="space-y-1.5"
+            >
               {filtered.slice(0, 40).map((macro, index) => {
                 const isSelected = index === clampedIndex;
+                const isCopied = copiedId === macro.id;
                 return (
-                  <li key={macro.id} role="option" aria-selected={isSelected}>
+                  <li
+                    key={macro.id}
+                    role="option"
+                    aria-selected={isSelected}
+                    onMouseEnter={() => setSelectedIndex(index)}
+                    onClick={() => void handleCopy(macro)}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition-colors ${
+                      isSelected
+                        ? 'border-indigo-500/60 bg-indigo-950/40'
+                        : 'border-slate-800/80 bg-slate-900/70 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-medium text-slate-100">
+                          {macro.title}
+                        </span>
+                        <span className="shrink-0 rounded bg-slate-800 px-1 py-0.5 text-[9px] font-medium uppercase text-slate-400">
+                          {macro.kind}
+                        </span>
+                        {macro.trigger !== null && (
+                          <code className="shrink-0 rounded bg-slate-950 px-1 py-0.5 font-mono text-[10px] text-indigo-300">
+                            {macro.trigger}
+                          </code>
+                        )}
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                        {macro.kind === 'text'
+                          ? macro.compiled.plainText.replaceAll('\n', ' ')
+                          : 'Image macro (PNG)'}
+                      </p>
+                    </div>
+
                     <button
                       type="button"
-                      onMouseEnter={() => setSelectedIndex(index)}
-                      onClick={() => void handleCopy(macro)}
-                      className={`flex w-full items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                        isSelected
-                          ? 'border-indigo-500/60 bg-indigo-950/40'
-                          : 'border-slate-800/80 bg-slate-900/70 hover:border-slate-700'
+                      aria-label={`Copy ${macro.title}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void handleCopy(macro);
+                      }}
+                      className={`shrink-0 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        isCopied
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-800 text-slate-100 hover:bg-indigo-600'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-medium text-slate-100">
-                            {macro.title}
-                          </span>
-                          {macro.trigger !== null && (
-                            <code className="shrink-0 rounded bg-slate-950 px-1 py-0.5 font-mono text-[10px] text-indigo-300">
-                              {macro.trigger}
-                            </code>
-                          )}
-                        </div>
-                        <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                          {macro.kind === 'text'
-                            ? macro.compiled.plainText.replaceAll('\n', ' ')
-                            : 'Image macro (PNG)'}
-                        </p>
-                      </div>
-                      <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-300">
-                        {macro.kind}
-                      </span>
+                      {isCopied ? 'Copied' : 'Copy'}
                     </button>
                   </li>
                 );
@@ -301,7 +327,7 @@ export function PopupApp({
       </div>
 
       <footer className="flex items-center justify-between border-t border-slate-800 px-3.5 py-2 text-[11px] text-slate-500">
-        <span>↑↓ navigate • Enter copy</span>
+        <span>↑↓ navigate • Enter or Copy</span>
         <button
           type="button"
           onClick={() => void onOpenManager()}

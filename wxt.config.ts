@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'wxt';
+import extensionIdentity from './config/extension-identity.json';
 
 export default defineConfig({
   browser: 'chrome',
@@ -9,6 +10,7 @@ export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
     name: 'Shihab Macro Tool',
+    key: extensionIdentity.manifestKey,
     description:
       'High-performance local-first Text & Image macro tool with multi-profile Google Drive backup.',
     icons: {

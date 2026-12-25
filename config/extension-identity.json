@@ -1,6 +1,7 @@
 {
   "productName": "Shihab Macro Tool",
+  "extensionId": "peeadhmggneemibdbdegmaikjekalgdd",
+  "manifestKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAobDkiYEuqKZ9PvzqD0sNQZyJkw0mdW2nAFxB9ZA3gYBCEDeIBHGUgG8OIDZM3IFiR3YDH5byQVo+yIUBQpNYfahNuNPB/IZ+oMQsJrBOKrmzHTpUc4X3ce0pbKuNc27JuTsXiqdr8hM67yQQMMxjXeVBkmCdHzfLHvzH5TnpXuKpDqnWX819XclOzExouV9SV5MyWGKhbneAD0AWdRgXB0giGi2nNJ17U3HGBtNN7pz/yRIPW1bBOYqq+EjrokCPAK8lWlHHy1T5w60C8kOMKLnIGhsmoK0fFtF/AFRktg+pzLjBLZGL3cuPAC+7WsPBPlScTwlmylT0Bch16s1KxwIDAQAB",
   "nativeHostName": "com.shihabmacrotool.clipboard_companion",
-  "driveRootFolderName": "Shihab Macro Tool Backups",
-  "manifestKeyNote": "Add stable public key here before registering OAuth client and shared HKCU Native Messaging host."
+  "driveRootFolderName": "Shihab Macro Tool Backups"
 }

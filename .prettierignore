@@ -3,4 +3,5 @@ node_modules/
 .wxt/
 dist/
 coverage/
+native/
 pnpm-lock.yaml

@@ -17,9 +17,14 @@ import {
   type PasteMode,
   type ProfileConfig,
 } from '../../domain/profile/types';
+import type {
+  CompanionStatusResponse,
+  GetCompanionStatusRequestMessage,
+} from '../../domain/delivery/protocol';
 import {
   hasTextClipboardPermission,
   isPermissionsApiAvailable,
+  requestNativeMessagingPermission,
   requestTextClipboardPermission,
 } from '../../infrastructure/clipboard/permissions';
 import type { AppServices } from '../../infrastructure/runtime/services';
@@ -113,6 +118,10 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
   const [clipboardPermGranted, setClipboardPermGranted] = useState(false);
   const [clipboardPermAvailable] = useState(() => isPermissionsApiAvailable());
   const [requestingClipboardPerm, setRequestingClipboardPerm] = useState(false);
+  const [companionStatus, setCompanionStatus] =
+    useState<CompanionStatusResponse | null>(null);
+  const [checkingCompanion, setCheckingCompanion] = useState(false);
+  const [enablingCompanion, setEnablingCompanion] = useState(false);
 
   const editorContainerRef = useRef<HTMLDivElement>(null);
 
@@ -153,6 +162,44 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
       cancelled = true;
     };
   }, [services]);
+
+  const checkCompanionStatus = useCallback(async () => {
+    const runtime = (
+      globalThis as typeof globalThis & {
+        chrome?: {
+          runtime?: {
+            sendMessage?: (
+              msg: GetCompanionStatusRequestMessage,
+            ) => Promise<CompanionStatusResponse>;
+          };
+        };
+      }
+    ).chrome?.runtime;
+    if (typeof runtime?.sendMessage !== 'function') return;
+
+    setCheckingCompanion(true);
+    try {
+      const status = await runtime.sendMessage({
+        type: 'companion:get-status',
+      });
+      if (status !== undefined && typeof status === 'object') {
+        setCompanionStatus(status);
+      }
+    } catch {
+      setCompanionStatus({
+        status: 'error',
+        message: 'Could not reach background service worker.',
+      });
+    } finally {
+      setCheckingCompanion(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (section === 'settings') {
+      void checkCompanionStatus();
+    }
+  }, [section, checkCompanionStatus]);
 
   const loadAsset = useCallback(
     (macroId: string) => services.macroService.getMacroAsset(macroId),
@@ -324,9 +371,29 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
     setProfile(saved);
     setSettingsMessage(
       mode === 'automatic'
-        ? 'Paste mode set to Automatic (Windows companion activates in M4).'
+        ? 'Paste mode set to Automatic (uses Windows Companion with safe Ctrl+V fallback).'
         : 'Paste mode set to Copy to clipboard (manual Ctrl+V).',
     );
+  }
+
+  async function handleEnableCompanion() {
+    setEnablingCompanion(true);
+    setSettingsMessage(null);
+    try {
+      const granted = await requestNativeMessagingPermission();
+      if (!granted) {
+        setSettingsMessage(
+          'Native Messaging permission was not granted. Manual Copy still works.',
+        );
+        return;
+      }
+      await checkCompanionStatus();
+      setSettingsMessage(
+        'Native Messaging enabled. Checked Windows Companion.',
+      );
+    } finally {
+      setEnablingCompanion(false);
+    }
   }
 
   async function handleEnableClipboardDelivery() {
@@ -798,6 +865,73 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
             </div>
 
             <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-100">
+                    Windows Native Companion (Image Triggers &amp; Auto-Paste)
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Warm local helper shared across all Chrome profiles for
+                    instant lossless PNG clipboard writes and guarded automatic{' '}
+                    <code>Ctrl+V</code> paste.
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                    companionStatus?.status === 'ready'
+                      ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border border-amber-500/40 bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  {companionStatus?.status === 'ready'
+                    ? `Ready v${companionStatus.hostVersion ?? '1.0.0'}`
+                    : companionStatus?.status === 'not-installed'
+                      ? 'Not installed'
+                      : companionStatus?.status === 'permission-required'
+                        ? 'Not enabled'
+                        : companionStatus?.status === 'incompatible'
+                          ? 'Update needed'
+                          : 'Not checked'}
+                </span>
+              </div>
+
+              {companionStatus !== null && (
+                <p className="mt-2 text-xs text-slate-300">
+                  {companionStatus.message}
+                </p>
+              )}
+
+              {companionStatus?.status === 'not-installed' && (
+                <div className="mt-2.5 rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] text-indigo-300">
+                  .\native\windows-clipboard-companion\scripts\install-companion.ps1
+                </div>
+              )}
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {companionStatus?.status !== 'ready' && (
+                  <button
+                    type="button"
+                    disabled={!clipboardPermAvailable || enablingCompanion}
+                    onClick={() => void handleEnableCompanion()}
+                    className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  >
+                    {enablingCompanion
+                      ? 'Enabling...'
+                      : 'Enable Windows Companion'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={checkingCompanion}
+                  onClick={() => void checkCompanionStatus()}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {checkingCompanion ? 'Checking...' : 'Check Status'}
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
               <h2 className="text-base font-semibold text-slate-100">
                 Trigger Paste Behavior
               </h2>
@@ -838,12 +972,13 @@ export function ManagerApp({ services, initialHash }: ManagerAppProps) {
                   />
                   <div>
                     <div className="text-sm font-medium text-slate-100">
-                      Paste automatically (Windows NativeAOT Companion)
+                      Paste automatically (Windows Companion)
                     </div>
                     <p className="text-xs text-slate-400">
-                      Sends one guarded Win32 Ctrl+V after verifying window and
-                      clipboard safety, with safe manual fallback. Wired in
-                      Milestone 4.
+                      Sends one guarded Win32 Ctrl+V after verifying active
+                      window, process, clipboard sequence, and modifier
+                      keys—with automatic fallback to manual Ctrl+V if anything
+                      changes.
                     </p>
                   </div>
                 </label>

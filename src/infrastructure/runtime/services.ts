@@ -16,7 +16,7 @@ export interface AppServices {
   readonly clipboardWriter: MacroClipboardWriter;
 }
 
-function notifyBackgroundCatalogRefresh(): void {
+async function notifyBackgroundCatalogRefresh(): Promise<void> {
   const runtime = (
     globalThis as typeof globalThis & {
       chrome?: {
@@ -32,15 +32,9 @@ function notifyBackgroundCatalogRefresh(): void {
   if (typeof runtime?.sendMessage !== 'function') return;
 
   try {
-    const maybePromise = runtime.sendMessage({
+    await runtime.sendMessage({
       type: 'catalog:refresh-request',
     });
-    if (
-      maybePromise !== undefined &&
-      typeof (maybePromise as Promise<unknown>).catch === 'function'
-    ) {
-      void (maybePromise as Promise<unknown>).catch(() => undefined);
-    }
   } catch {
     // Ignore when background worker is unavailable (e.g., unit tests).
   }

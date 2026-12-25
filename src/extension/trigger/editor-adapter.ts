@@ -582,3 +582,20 @@ export function executeCompareAndSwapCleanup(
   dispatchBubblingInputEvent(host);
   return 'cleaned';
 }
+
+export function isPendingCleanupStillFocused(
+  pending: PendingTriggerCleanup,
+): boolean {
+  if (pending.kind === 'text-control') {
+    const el = pending.element;
+    return (
+      isElementFocused(el) &&
+      el.selectionStart !== null &&
+      el.selectionStart === el.selectionEnd
+    );
+  }
+  const host = pending.host;
+  if (!isElementFocused(host)) return false;
+  const sel = getLiveSelection(host);
+  return sel !== null && sel.rangeCount > 0 && sel.isCollapsed;
+}

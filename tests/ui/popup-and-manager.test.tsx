@@ -26,7 +26,7 @@ import type { AppServices } from '../../src/infrastructure/runtime/services';
 import { ManagerApp } from '../../src/ui/manager/ManagerApp';
 import { PopupApp } from '../../src/ui/popup/PopupApp';
 
-describe('Milestone 2 UI — PopupApp & ManagerApp', () => {
+describe('Milestone 2–4 UI — PopupApp & ManagerApp', () => {
   let db: ShihabMacroDatabase;
   let services: AppServices;
   let copiedMacros: MacroEntry[];
@@ -73,7 +73,7 @@ describe('Milestone 2 UI — PopupApp & ManagerApp', () => {
     await db.delete();
   });
 
-  it('lets the user name a Chrome profile, search, and press Enter to copy in PopupApp', async () => {
+  it('lets the user name a profile, click Copy on a popup macro, and press Enter to copy', async () => {
     await services.macroService.createTextMacro({
       title: 'Greeting Reply',
       trigger: ';hello',
@@ -92,14 +92,24 @@ describe('Milestone 2 UI — PopupApp & ManagerApp', () => {
     const badge = await screen.findByTestId('popup-profile-badge');
     expect(badge.textContent).toBe('Artos');
 
-    // Keyboard-first search + Enter to copy
+    // Explicit Copy button directly on the shown macro row
+    const copyButton = await screen.findByRole('button', {
+      name: 'Copy Greeting Reply',
+    });
+    fireEvent.click(copyButton);
+
+    await waitFor(() => {
+      expect(copiedMacros).toHaveLength(1);
+      expect(copiedMacros[0]?.title).toBe('Greeting Reply');
+    });
+
+    // Keyboard-first search + Enter to copy still works
     const searchInput = screen.getByLabelText('Search macros');
     fireEvent.change(searchInput, { target: { value: ';hello' } });
     fireEvent.keyDown(searchInput, { key: 'Enter' });
 
     await waitFor(() => {
-      expect(copiedMacros).toHaveLength(1);
-      expect(copiedMacros[0]?.title).toBe('Greeting Reply');
+      expect(copiedMacros).toHaveLength(2);
     });
 
     // Open Full Manager button works
@@ -126,14 +136,12 @@ describe('Milestone 2 UI — PopupApp & ManagerApp', () => {
     ).toBe('LimeSpot');
     expect(await screen.findByText('Shipping Delay')).toBeTruthy();
 
-    // Copy works directly from Manager card
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     await waitFor(() => {
       expect(copiedMacros).toHaveLength(1);
       expect(copiedMacros[0]?.title).toBe('Shipping Delay');
     });
 
-    // Delete requires explicit confirmation
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Delete "Shipping Delay"?')).toBeTruthy();
 
@@ -147,7 +155,6 @@ describe('Milestone 2 UI — PopupApp & ManagerApp', () => {
       expect(screen.queryByText('Shipping Delay')).toBeNull();
     });
 
-    // Switch to Profile & Settings tab and confirm profile path preview
     fireEvent.click(
       screen.getByRole('button', { name: /Profile & Settings/i }),
     );
