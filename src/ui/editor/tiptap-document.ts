@@ -1,4 +1,4 @@
-import { validateSafeHref } from '../../domain/macro/rich-compiler';
+﻿import { validateSafeHref } from '../../domain/macro/rich-compiler';
 import {
   DomainValidationError,
   type RichBlock,
@@ -6,17 +6,17 @@ import {
   type RichMacroContent,
 } from '../../domain/macro/types';
 
-export interface TiptapMark {
-  readonly type: string;
-  readonly attrs?: Readonly<Record<string, unknown>>;
-}
+export type TiptapMark = {
+  type: string;
+  attrs?: Record<string, unknown>;
+};
 
-export interface TiptapNode {
-  readonly type?: string;
-  readonly text?: string;
-  readonly marks?: readonly TiptapMark[];
-  readonly content?: readonly TiptapNode[];
-}
+export type TiptapNode = {
+  type?: string;
+  text?: string;
+  marks?: TiptapMark[];
+  content?: TiptapNode[];
+};
 
 export function createEmptyRichContent(): RichMacroContent {
   return {
