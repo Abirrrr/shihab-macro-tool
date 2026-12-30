@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TriggerCatalogEntry } from '../../src/domain/delivery/protocol';
 import {
   executeCompareAndSwapCleanup,
@@ -27,6 +27,7 @@ function makeSpaceEvent(target: EventTarget): KeyboardEvent {
 
 describe('editor-adapter (Shadow DOM, contenteditable & CAS cleanup)', () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     document.body.innerHTML = '';
   });
 
@@ -143,5 +144,55 @@ describe('editor-adapter (Shadow DOM, contenteditable & CAS cleanup)', () => {
     const result = executeCompareAndSwapCleanup(match!.cleanup);
     expect(result).toBe('cleaned');
     expect(editable.innerHTML).toBe('Line one<br>');
+  });
+
+  it('uses native execCommand("delete") first in managed contenteditable editors', () => {
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    editable.textContent = ';hi';
+    document.body.appendChild(editable);
+    editable.focus();
+
+    const triggerTextNode = editable.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(triggerTextNode, 3);
+    range.collapse(true);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+
+    const editor = resolveFocusedEditable(makeSpaceEvent(editable), document);
+    const match = findTriggerCandidate(editor!, CATALOG);
+    expect(match?.entry.id).toBe('m1');
+
+    const execCommandSpy = vi.fn((command: string) => {
+      if (command !== 'delete') return false;
+      const activeSel = window.getSelection();
+      expect(activeSel?.toString()).toBe(';hi');
+      // Simulate managed rich-text editor replacing DOM node after beforeinput
+      editable.textContent = '';
+      const collapsed = document.createRange();
+      collapsed.setStart(editable, 0);
+      collapsed.collapse(true);
+      activeSel?.removeAllRanges();
+      activeSel?.addRange(collapsed);
+      return false;
+    });
+    Object.defineProperty(document, 'execCommand', {
+      value: execCommandSpy,
+      configurable: true,
+      writable: true,
+    });
+
+    let syntheticInputFired = false;
+    editable.addEventListener('input', () => {
+      syntheticInputFired = true;
+    });
+
+    const result = executeCompareAndSwapCleanup(match!.cleanup);
+    expect(result).toBe('cleaned');
+    expect(execCommandSpy).toHaveBeenCalledWith('delete', false);
+    expect(editable.textContent).toBe('');
+    expect(syntheticInputFired).toBe(false);
   });
 });

@@ -500,6 +500,52 @@ function dispatchBubblingInputEvent(target: HTMLElement): void {
 }
 
 /**
+ * Attempts native selection deletion via `document.execCommand('delete')` so
+ * virtual-DOM / managed rich-text editors (ProseMirror, Tiptap, Lexical, Slate,
+ * Quill, custom React composers) receive a real `beforeinput` editing event and
+ * synchronize their internal document model before auto-paste runs.
+ *
+ * Returns `true` only when the DOM confirms the trigger text nodes were detached
+ * or shortened; otherwise returns `false` so the caller can fall back safely.
+ */
+function tryNativeContentEditableDelete(
+  pending: ContentEditableCleanupToken,
+  selection: Selection,
+  deleteRange: Range,
+): boolean {
+  const doc = pending.host.ownerDocument;
+  if (typeof doc.execCommand !== 'function') {
+    return false;
+  }
+
+  const initialStartLength = pending.startNode.data.length;
+  const initialEndLength = pending.endNode.data.length;
+
+  selection.removeAllRanges();
+  selection.addRange(deleteRange);
+
+  try {
+    doc.execCommand('delete', false);
+  } catch {
+    return false;
+  }
+
+  const nodesDetached =
+    !pending.startNode.isConnected ||
+    !pending.endNode.isConnected ||
+    !pending.host.contains(pending.startNode) ||
+    !pending.host.contains(pending.endNode);
+  if (nodesDetached) {
+    return true;
+  }
+
+  const lengthChanged =
+    pending.startNode.data.length !== initialStartLength ||
+    pending.endNode.data.length !== initialEndLength;
+  return lengthChanged;
+}
+
+/**
  * Compare-and-Swap trigger cleanup executed ONLY after confirmed clipboard write.
  * Verifies editor focus, collapsed caret position, and unchanged trigger text
  * before removing the trigger. Returns 'stale' without modifying the page if
@@ -573,6 +619,10 @@ export function executeCompareAndSwapCleanup(
 
   if (deleteRange.toString() !== pending.rawTrigger) {
     return 'stale';
+  }
+
+  if (tryNativeContentEditableDelete(pending, selection, deleteRange)) {
+    return 'cleaned';
   }
 
   deleteRange.deleteContents();
